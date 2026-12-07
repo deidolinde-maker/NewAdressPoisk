@@ -1,6 +1,11 @@
 pipeline {
     agent any
 
+    triggers {
+        cron('''TZ=Europe/Moscow
+0 5 * * *''')
+    }
+
     options {
         timestamps()
         timeout(time: 30, unit: 'MINUTES')
