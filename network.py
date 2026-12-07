@@ -6,7 +6,10 @@ import time
 from urllib.parse import parse_qs, urlparse
 from typing import Any
 
-from addresska2_search.models import AddressSearchCase, normalize_house, normalize_text, street_matches
+if __package__:
+    from .models import AddressSearchCase, normalize_house, normalize_text, street_matches
+else:
+    from models import AddressSearchCase, normalize_house, normalize_text, street_matches
 
 
 STREETS_SUFFIX = "/cf7proxy/v1/streets"

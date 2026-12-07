@@ -4,10 +4,18 @@ import json
 
 import pytest
 
-from addresska2_search.configuration import load_form_config
-from addresska2_search.models import normalize_text, street_matches
-from addresska2_search.network import AddressSearchNetwork
-from addresska2_search.page import AddressSearchForm
+try:
+    from addresska2_search.configuration import load_form_config
+    from addresska2_search.models import normalize_text, street_matches
+    from addresska2_search.network import AddressSearchNetwork
+    from addresska2_search.page import AddressSearchForm
+except ModuleNotFoundError as exc:
+    if exc.name != "addresska2_search":
+        raise
+    from configuration import load_form_config
+    from models import normalize_text, street_matches
+    from network import AddressSearchNetwork
+    from page import AddressSearchForm
 
 
 @pytest.mark.e2e

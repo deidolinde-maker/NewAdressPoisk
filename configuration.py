@@ -4,7 +4,10 @@ import json
 from pathlib import Path
 from typing import Any
 
-from addresska2_search.models import AddressSearchCase
+if __package__:
+    from .models import AddressSearchCase
+else:
+    from models import AddressSearchCase
 
 
 PACKAGE_DIR = Path(__file__).resolve().parent

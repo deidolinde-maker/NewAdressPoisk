@@ -2,7 +2,12 @@ from __future__ import annotations
 
 import pytest
 
-from addresska2_search.configuration import load_cases
+try:
+    from addresska2_search.configuration import load_cases
+except ModuleNotFoundError as exc:
+    if exc.name != "addresska2_search":
+        raise
+    from configuration import load_cases
 
 
 def pytest_generate_tests(metafunc):

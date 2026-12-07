@@ -1,6 +1,9 @@
 from __future__ import annotations
 
-from addresska2_search.models import AddressSearchCase, normalize_house, normalize_text, street_matches
+if __package__:
+    from .models import AddressSearchCase, normalize_house, normalize_text, street_matches
+else:
+    from models import AddressSearchCase, normalize_house, normalize_text, street_matches
 
 
 class AddressSearchForm:
