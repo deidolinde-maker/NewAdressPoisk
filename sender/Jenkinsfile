@@ -1,0 +1,78 @@
+pipeline {
+    agent any
+
+    triggers {
+        cron('''TZ=Europe/Moscow
+10 5 * * *''')
+    }
+
+    options {
+        timestamps()
+        timeout(time: 45, unit: 'MINUTES')
+        disableConcurrentBuilds()
+    }
+
+    environment {
+        PYTHONUNBUFFERED = '1'
+        PLAYWRIGHT_BROWSERS_PATH = '/var/lib/jenkins/cache/ms-playwright'
+        PIP_CACHE_DIR = '/var/lib/jenkins/cache/pip'
+    }
+
+    stages {
+        stage('Install sender dependencies') {
+            steps {
+                sh '''
+                    mkdir -p "$PLAYWRIGHT_BROWSERS_PATH" "$PIP_CACHE_DIR" sender/reports
+                    rm -f sender/reports/junit.xml
+                    python3 -m venv .venv-sender
+                    .venv-sender/bin/python -m pip install --disable-pip-version-check -r sender/requirements.txt
+                    .venv-sender/bin/python -m playwright install chromium
+                '''
+            }
+        }
+
+        stage('Run sender cases') {
+            steps {
+                withCredentials([string(credentialsId: 'browser_proxy_creds', variable: 'BROWSER_PROXY_CREDS')]) {
+                    sh '''
+                        PYTHONPATH="$WORKSPACE" .venv-sender/bin/python -m pytest \
+                            -c sender/pytest.ini --confcutdir=sender sender/tests -vv --clean-alluredir \
+                            --junitxml=sender/reports/junit.xml --alluredir=sender/allure-results
+                    '''
+                }
+            }
+        }
+    }
+
+    post {
+        always {
+            junit testResults: 'sender/reports/junit.xml', allowEmptyResults: true
+            archiveArtifacts artifacts: 'sender/reports/**,sender/allure-results/**', allowEmptyArchive: true
+            script {
+                try {
+                    allure includeProperties: false, jdk: '', results: [[path: 'sender/allure-results']]
+                    echo 'Sender Allure report published.'
+                } catch (Exception e) {
+                    echo "Sender Allure publication skipped: ${e.getMessage()}"
+                }
+
+                try {
+                    withCredentials([
+                        string(credentialsId: 'telegram_proxy_url', variable: 'TELEGRAM_PROXY_URL'),
+                        string(credentialsId: 'telegram_proxy_auth_secret', variable: 'TELEGRAM_PROXY_AUTH_SECRET'),
+                        string(credentialsId: 'tg_proxy_creds_survarius', variable: 'TELEGRAM_PROXY_CREDS')
+                    ]) {
+                        withEnv([
+                            "CURRENT_RESULT=${currentBuild.currentResult ?: 'UNKNOWN'}",
+                            'JUNIT_PATH=sender/reports/junit.xml'
+                        ]) {
+                            sh '.venv-sender/bin/python notify_telegram.py'
+                        }
+                    }
+                } catch (Exception e) {
+                    echo "Sender Telegram notification failed; build result is unchanged: ${e.getMessage()}"
+                }
+            }
+        }
+    }
+}

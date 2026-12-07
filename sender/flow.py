@@ -1,0 +1,180 @@
+from __future__ import annotations
+
+import json
+import time
+from pathlib import Path
+from typing import Any
+from urllib.parse import urlsplit
+
+
+class Addresska2Sender:
+    """Fill the active checkaddress form and confirm that its lead was accepted."""
+
+    def __init__(self, page, address_form, config: dict[str, Any]) -> None:
+        self.page = page
+        self.address_form = address_form
+        self.config = config
+        self.requests: list[dict[str, Any]] = []
+        self.feedback: list[dict[str, Any]] = []
+        self._feedback_responses: list[tuple[dict[str, Any], Any]] = []
+
+    def start_recording(self) -> None:
+        self.page.on("request", self._on_request)
+        self.page.on("response", self._on_response)
+
+    def stop_recording(self) -> None:
+        self.page.remove_listener("request", self._on_request)
+        self.page.remove_listener("response", self._on_response)
+
+    def _on_request(self, request) -> None:
+        if request.method != "POST" or not self._is_current_site_request(request.url):
+            return
+        body = request.post_data
+        if body is None:
+            try:
+                buffer = request.post_data_buffer
+                body = buffer.decode("utf-8", errors="replace") if buffer else None
+            except Exception:
+                body = None
+        parsed = {
+            "method": request.method,
+            "url": request.url,
+            "content_type": request.headers.get("content-type", ""),
+            "body": body,
+        }
+        self.requests.append(parsed)
+
+    def _is_current_site_request(self, request_url: str) -> bool:
+        current_host = (urlsplit(self.page.url or "").hostname or "").lower().removeprefix("www.")
+        request_host = (urlsplit(request_url).hostname or "").lower().removeprefix("www.")
+        return bool(current_host and request_host == current_host)
+
+    def _on_response(self, response) -> None:
+        url = response.url.lower()
+        if "/wp-json/contact-form-7/" not in url or "/feedback" not in url:
+            return
+        record: dict[str, Any] = {"url": response.url, "status_code": response.status}
+        self.feedback.append(record)
+        self._feedback_responses.append((record, response))
+
+    def _refresh_feedback_bodies(self) -> None:
+        for record, response in self._feedback_responses:
+            if "body" in record:
+                continue
+            try:
+                raw = response.body()
+                text = raw.decode("utf-8", errors="replace")
+                try:
+                    record["body"] = json.loads(text)
+                except (json.JSONDecodeError, TypeError):
+                    record["body"] = text
+            except Exception:
+                record["body"] = None
+
+    @staticmethod
+    def _digits(value: str) -> str:
+        return "".join(character for character in value if character.isdigit())
+
+    def _active_form(self):
+        if self.address_form.active_form is not None:
+            return self.address_form.active_form
+        raise AssertionError("Could not locate the active address form after street and house selection")
+
+    def _fill_phone(self) -> None:
+        self._confirm_expected_region()
+        form = self._active_form()
+        phone = form.locator(self.config["phone_selector"]).first
+        if phone.count() == 0 or not phone.is_visible():
+            raise AssertionError(f"Phone field is not visible: {self.config['phone_selector']}")
+        phone.scroll_into_view_if_needed()
+        phone.click(force=True)
+        phone.press_sequentially(self.config["phone"], delay=50)
+        actual_digits = self._digits(phone.input_value())
+        expected_digits = self._digits(self.config["phone"])
+        if not actual_digits.endswith(expected_digits):
+            raise AssertionError(
+                "Phone input mismatch: expected last digits "
+                f"{expected_digits[-4:]}, actual length {len(actual_digits)}, "
+                f"actual prefix {actual_digits[:3]}, actual last 10 {actual_digits[-10:]}"
+            )
+        print(f"[sender] Test phone entered ({len(actual_digits)} digits)")
+
+    def _confirm_expected_region(self) -> None:
+        selectors = self.config.get("region_confirm_selectors", [])
+        if not selectors:
+            return
+        page_locator = getattr(self.page, "locator", None)
+        if page_locator is None:
+            return
+        for selector in selectors:
+            buttons = page_locator(selector)
+            for index in range(buttons.count()):
+                button = buttons.nth(index)
+                try:
+                    if not button.is_visible():
+                        continue
+                    label = " ".join((button.inner_text() or "").split()).lower()
+                    if label not in {"да", "yes"}:
+                        continue
+                    button.click()
+                    self.page.wait_for_timeout(200)
+                    print("[sender] Confirmed the visible Moscow region prompt")
+                    return
+                except Exception:
+                    continue
+
+    def _success_reason(self) -> str | None:
+        self._refresh_feedback_bodies()
+        current_url = (self.page.url or "").lower()
+        if any(marker in current_url for marker in self.config["success_url_markers"]):
+            return f"success_url:{self.page.url}"
+        for feedback in reversed(self.feedback):
+            body = feedback.get("body")
+            status = body.get("status") if isinstance(body, dict) else None
+            if not status and isinstance(body, dict) and isinstance(body.get("data"), dict):
+                status = body["data"].get("status")
+            if status == self.config["success_cf7_status"]:
+                return f"cf7_status:{status}"
+        return None
+
+    def submit(self) -> dict[str, Any]:
+        self._fill_phone()
+        form = self._active_form()
+        submit = form.locator(self.config["submit_selector"]).first
+        if submit.count() == 0 or not submit.is_visible() or not submit.is_enabled():
+            raise AssertionError(f"Submit button is not available: {self.config['submit_selector']}")
+
+        before_requests = len(self.requests)
+        submit.scroll_into_view_if_needed()
+        print(f"[sender] Clicking submit on {self.page.url}")
+        submit.click()
+        deadline = time.monotonic() + self.config["submit_timeout_ms"] / 1000
+        success_reason = self._success_reason()
+        while success_reason is None and time.monotonic() < deadline:
+            self.page.wait_for_timeout(250)
+            success_reason = self._success_reason()
+        if success_reason is None:
+            raise AssertionError(
+                f"Submission was not confirmed within {self.config['submit_timeout_ms']} ms; "
+                f"current_url={self.page.url!r}, feedback={self.feedback!r}"
+            )
+        print(f"[sender] Submission confirmed: {success_reason}")
+        if len(self.requests) == before_requests and not self.feedback:
+            raise AssertionError("No POST request or Contact Form 7 feedback was observed after submit")
+
+        return {
+            "phone": self.config["phone"],
+            "success_reason": success_reason,
+            "final_url": self.page.url,
+            "submit_requests": self.requests[before_requests:],
+            "contact_form_feedback": self.feedback,
+        }
+
+
+def load_sender_config(path: Path) -> dict[str, Any]:
+    payload = json.loads(path.read_text(encoding="utf-8"))
+    required = {"phone", "phone_selector", "submit_selector", "success_url_markers", "success_cf7_status", "submit_timeout_ms"}
+    missing = required - payload.keys()
+    if missing:
+        raise ValueError(f"sender.json missing required fields: {', '.join(sorted(missing))}")
+    return payload

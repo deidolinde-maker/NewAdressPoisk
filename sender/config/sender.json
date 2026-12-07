@@ -1,0 +1,14 @@
+{
+  "phone": "9999999999",
+  "form": "checkaddress",
+  "phone_selector": ".checkaddress_address_phone",
+  "submit_selector": ".checkaddress_address_button_send",
+  "region_confirm_selectors": ["#yesButton"],
+  "success_url_markers": [
+    "/tilda/form1/submitted",
+    "/thanks",
+    "/thank_you_page"
+  ],
+  "success_cf7_status": "mail_sent",
+  "submit_timeout_ms": 20000
+}
