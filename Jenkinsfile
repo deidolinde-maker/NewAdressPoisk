@@ -29,8 +29,7 @@ pipeline {
                     sh '''
                         mkdir -p "$PLAYWRIGHT_BROWSERS_PATH" "$PIP_CACHE_DIR" reports
                         python3 -m venv .venv
-                        .venv/bin/python -m pip install --upgrade pip
-                        .venv/bin/python -m pip install -r requirements.txt
+                        .venv/bin/python -m pip install --disable-pip-version-check -r requirements.txt
                         .venv/bin/python -m playwright install chromium
                     '''
                 }
@@ -40,10 +39,12 @@ pipeline {
         stage('Run Addresska 2 search') {
             steps {
                 dir("${env.TEST_PROJECT_DIR}") {
-                    sh '''
-                        .venv/bin/python -m pytest -c pytest.ini --confcutdir=. tests \
-                            -vv --junitxml=reports/junit.xml --alluredir=allure-results
-                    '''
+                    withCredentials([string(credentialsId: 'browser_proxy_creds', variable: 'BROWSER_PROXY_CREDS')]) {
+                        sh '''
+                            .venv/bin/python -m pytest -c pytest.ini --confcutdir=. tests \
+                                -vv --junitxml=reports/junit.xml --alluredir=allure-results
+                        '''
+                    }
                 }
             }
         }
@@ -53,8 +54,10 @@ pipeline {
         always {
             script {
                 def projectDir = env.TEST_PROJECT_DIR ?: (fileExists('addresska2_search/pytest.ini') ? 'addresska2_search' : '.')
-                junit testResults: "${projectDir}/reports/junit.xml", allowEmptyResults: true
-                archiveArtifacts artifacts: "${projectDir}/reports/**,${projectDir}/allure-results/**", allowEmptyArchive: true
+                def reportDir = projectDir == '.' ? 'reports' : "${projectDir}/reports"
+                def resultsDir = projectDir == '.' ? 'allure-results' : "${projectDir}/allure-results"
+                junit testResults: "${reportDir}/junit.xml", allowEmptyResults: true
+                archiveArtifacts artifacts: "${reportDir}/**,${resultsDir}/**", allowEmptyArchive: true
             }
         }
     }

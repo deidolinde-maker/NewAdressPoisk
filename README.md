@@ -59,3 +59,5 @@ When run from the existing monorepo, invoke it from the package directory or use
 
 `Jenkinsfile` is standalone. Configure a Pipeline job to use this file as its script path. In the current monorepo use `addresska2_search/Jenkinsfile`; after moving this package to the root of its new repository use `Jenkinsfile`. The pipeline creates a virtual environment, installs the pinned requirements, installs Chromium into the shared Jenkins Playwright cache, runs search tests, and publishes JUnit XML plus archived Allure results. It expects a Linux Jenkins agent with Python 3 and permission to write to `/var/lib/jenkins/cache`.
 
+The Jenkins job must have the `browser_proxy_creds` Secret Text credential available. It must contain `host:port:user:password`; Jenkins binds it only for pytest as `BROWSER_PROXY_CREDS`, and Playwright applies it to Chromium. Keep the value out of the repository, console output, and test attachments. A local run without this environment variable uses the normal direct connection.
+

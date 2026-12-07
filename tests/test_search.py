@@ -69,7 +69,10 @@ def test_addresska2_search(address_case, page, tmp_path):
         except ImportError:
             pass
     except Exception:
-        page.screenshot(path=str(tmp_path / f"{address_case.case_id}-failure.png"), full_page=True)
+        try:
+            page.screenshot(path=str(tmp_path / f"{address_case.case_id}-failure.png"), full_page=True, timeout=5000)
+        except Exception:
+            pass
         raise
     finally:
         network.stop()
