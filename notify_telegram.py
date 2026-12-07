@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import os
 import sys
-from html import escape
 import xml.etree.ElementTree as ET
 from pathlib import Path
 from urllib.request import Request, urlopen
@@ -41,37 +40,36 @@ def format_message(
     total, passed, failed, skipped, failed_names = summary
     result = result.upper()
     status = {
-        "SUCCESS": ("✅", "Успешно"),
+        "SUCCESS": ("✅", "Прогон успешен"),
         "UNSTABLE": ("⚠️", "Есть нестабильные проверки"),
-        "ABORTED": ("⏹️", "Остановлен"),
-    }.get(result, ("❌", "Завершился с ошибкой"))
-    job_label = escape(job)
+        "ABORTED": ("⏹️", "Прогон остановлен"),
+    }.get(result, ("❌", "Прогон завершился с ошибкой"))
+    job_label = job
     if build_number:
-        job_label += f" #{escape(build_number)}"
+        job_label += f" №{build_number}"
 
-    title = f"{status[0]} Addresska 2 — {status[1]}"
+    title = f"{status[0]} Поиск Addresska 2 — {status[1].lower()}"
     lines = [
-        "<b>🔎 Addresska 2 · Поиск</b>",
-        f"{status[0]} <b>{status[1]}</b>",
+        "🔎 Проверка поиска Addresska 2",
+        f"{status[0]} {status[1]}",
         "",
-        f"<b>📊 Результат:</b> {passed}/{total} пройдено",
-        f"❌ Ошибки: {failed}  ·  ⏭ Пропуски: {skipped}",
+        f"📊 Результат: {passed} из {total}",
+        f"✅ Пройдено: {passed}",
+        f"❌ Ошибки: {failed}",
+        f"⏭ Пропуски: {skipped}",
     ]
     if failed_names:
-        lines.extend(["", "<b>Не прошли:</b>"])
-        lines.extend(f"• <code>{escape(name[:140])}</code>" for name in failed_names[:12])
+        lines.extend(["", "⚠️ Не прошли:"])
+        lines.extend(f"• {name[:140]}" for name in failed_names[:12])
         if len(failed_names) > 12:
             lines.append(f"• …и ещё {len(failed_names) - 12}")
     elif total == 0:
-        lines.extend(["", "<i>JUnit-отчёт не создан — проверь этап установки и запуска.</i>"])
+        lines.extend(["", "ℹ️ JUnit-отчёт не создан. Проверь этап установки и запуска."])
 
-    links = []
     if build_url:
-        links.append(f'<a href="{escape(build_url, quote=True)}">🏗 Jenkins · {job_label}</a>')
+        lines.extend(["", f"🏗 Сборка Jenkins: {job_label}", build_url])
     if allure_url:
-        links.append(f'<a href="{escape(allure_url, quote=True)}">📋 Allure-отчёт</a>')
-    if links:
-        lines.extend(["", *links])
+        lines.append(f"📋 Отчёт Allure: {allure_url}")
     return title, "\n".join(lines)
 
 
@@ -115,7 +113,6 @@ def main() -> int:
         "title": title,
         "text": message,
         "creds": routing_creds,
-        "parse_mode": "HTML",
         "disable_notification": False,
     }
     request = Request(
