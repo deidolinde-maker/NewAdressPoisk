@@ -1,0 +1,32 @@
+{
+  "sites": {
+    "rtk-home-internet.ru": {
+      "enabled": true,
+      "base_url": "https://rtk-home-internet.ru/"
+    },
+    "internet-mts-home.online": {
+      "enabled": true,
+      "base_url": "https://internet-mts-home.online/"
+    },
+    "akado-ru.online": {
+      "enabled": true,
+      "base_url": "https://akado-ru.online/"
+    },
+    "rtk-internet.online": {
+      "enabled": true,
+      "base_url": "https://rtk-internet.online/"
+    },
+    "beeline-home.online": {
+      "enabled": true,
+      "base_url": "https://beeline-home.online/"
+    },
+    "beelline-internet.ru": {
+      "enabled": true,
+      "base_url": "https://beelline-internet.ru/"
+    },
+    "rt-internet.online": {
+      "enabled": true,
+      "base_url": "https://rt-internet.online/"
+    }
+  }
+}

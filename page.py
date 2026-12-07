@@ -1,0 +1,145 @@
+from __future__ import annotations
+
+from addresska2_search.models import AddressSearchCase, normalize_house, normalize_text, street_matches
+
+
+class AddressSearchForm:
+    """Independent UI flow using only standalone form-selector configuration."""
+
+    def __init__(self, page, case: AddressSearchCase, form_config: dict) -> None:
+        self.page = page
+        self.case = case
+        self.form_config = form_config
+        self.active_form = None
+
+    @staticmethod
+    def _first_visible(locator):
+        for index in range(locator.count()):
+            candidate = locator.nth(index)
+            try:
+                if candidate.is_visible():
+                    return candidate
+            except Exception:
+                continue
+        return None
+
+    def open(self) -> None:
+        self.page.goto(self.case.url, wait_until="domcontentloaded")
+        street = self._first_visible(self.page.locator(self.form_config["street"]))
+        if street is not None:
+            return
+        trigger_selector = self.form_config.get("open")
+        if not trigger_selector:
+            raise AssertionError(f"No visible address form and no opener configured for {self.case.form}")
+        trigger = self._first_visible(self.page.locator(trigger_selector))
+        if trigger is None:
+            raise AssertionError(f"Address form opener is not visible: {trigger_selector}")
+        trigger.click()
+        self.page.locator(self.form_config["street"]).first.wait_for(state="visible", timeout=10000)
+        self._assert_form_container()
+
+    def _assert_form_container(self) -> None:
+        container_selector = self.form_config.get("container")
+        if not container_selector:
+            return
+        container = self._first_visible(self.page.locator(container_selector))
+        if container is None:
+            raise AssertionError(f"Configured {self.case.form} form container is not visible: {container_selector}")
+
+    def _input(self, field: str):
+        selector = self.form_config[field]
+        element = self._first_visible(self.page.locator(selector))
+        if element is None:
+            raise AssertionError(f"Visible {field} input not found for {self.case.form}: {selector}")
+        form = element.locator("xpath=ancestor::form[1]")
+        if form.count():
+            self.active_form = form
+        return element
+
+    def _within_active_form(self, selector: str):
+        if self.active_form is not None:
+            return self.active_form.locator(selector)
+        return self.page.locator(selector)
+
+    def get_frontend_house_id(self) -> str | None:
+        """Read the selected house value for the later verifier stage.
+
+        The search stage records this value only; it never compares it with a fixture ID.
+        """
+        house_input = self._input("house")
+        value = house_input.evaluate(
+            """el => {
+                const form = el.closest('form');
+                if (!form) return null;
+                const selectedHouse = form.querySelector("input[name='IHouse']");
+                return selectedHouse?.value || null;
+            }"""
+        )
+        return str(value) if value else None
+
+    def _suggestion_rows(self, list_name: str):
+        suggestions = self.form_config["suggestions"]
+        root = self._within_active_form(suggestions[list_name])
+        for selector in suggestions["items"]:
+            rows = root.locator(selector)
+            visible = [rows.nth(i) for i in range(rows.count()) if rows.nth(i).is_visible()]
+            if visible:
+                return visible
+        return []
+
+    def _select_suggestion(self, *, list_name: str, expected: str, normalize) -> str:
+        rows = self._suggestion_rows(list_name)
+        candidates = []
+        expected_normalized = normalize(expected)
+        for row in rows:
+            label = " ".join((row.inner_text() or "").split())
+            candidate_normalized = normalize(label)
+            if list_name == "house_list":
+                matches_expected = expected_normalized == candidate_normalized
+                matches_street_query = False
+            else:
+                matches_expected = street_matches(expected, label)
+                matches_street_query = street_matches(self.case.street_query, label)
+            if label and (matches_expected or matches_street_query):
+                candidates.append((row, label))
+        if not candidates:
+            labels = [" ".join((row.inner_text() or "").split()) for row in rows]
+            raise AssertionError(f"No {list_name} suggestion matched {expected!r}; visible={labels}")
+        # A matching locality in the street row is preferred when the landing renders it.
+        if list_name == "street_list":
+            with_locality = [
+                item for item in candidates
+                if self.case.expected_locality_name
+                and normalize(self.case.expected_locality_name) in normalize(item[1])
+            ]
+            if with_locality:
+                candidates = with_locality
+        if len(candidates) != 1:
+            raise AssertionError(
+                f"Suggestion {expected!r} is ambiguous in {list_name}: {[label for _, label in candidates]}"
+            )
+        row, label = candidates[0]
+        row.click()
+        return label
+
+    def search(self) -> tuple[str, str]:
+        self.open()
+        street_input = self._input("street")
+        street_input.fill(self.case.street_query)
+        self._within_active_form(self.form_config["suggestions"]["street_list"]).wait_for(
+            state="visible", timeout=15000
+        )
+        selected_street = self._select_suggestion(
+            list_name="street_list", expected=self.case.expected_street, normalize=normalize_text
+        )
+
+        house_input = self._input("house")
+        house_input.fill(self.case.house_query)
+        self._within_active_form(self.form_config["suggestions"]["house_list"]).wait_for(
+            state="visible", timeout=15000
+        )
+        selected_house = self._select_suggestion(
+            list_name="house_list", expected=self.case.expected_house, normalize=normalize_house
+        )
+        return selected_street, selected_house
+

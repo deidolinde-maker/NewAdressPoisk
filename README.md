@@ -1,0 +1,61 @@
+# Addresska 2 Search Autotest
+
+This package is intentionally independent from the repository's existing A/B search and sender tests. It imports none of their page objects, fixtures, data models, network recorder, or configuration.
+
+## First delivery
+
+The search test checks only the Addresska 2 street/house UI flow and its HTTP requests/responses. Sender and verifier are separate test modules and execution stages; the search test does not fill a phone or submit a lead. Tariff and TS checks remain a later stage.
+
+The browser form and locator map is copied as plain configuration from the local Big landing test 2 source (`scenarios/rtk.py`), then independently configured here. No code from that test package is imported.
+
+For the inspected Rostelecom page (`https://rtk-home-internet.ru/`), the user-computer browser showed:
+
+- checkaddress form class `checkaddress__form` inside `checkaddress__wrapper`;
+- street input `.checkaddress_address_street`, `id=address_street`, `name=AddresStreet`;
+- house input `.checkaddress_address_house`, `id=address_house`, `name=AddressHouse`;
+- selected-house form field `input[name='IHouse']` is present; the test records its value for the later verifier without using it as a search assertion;
+- suggestions in `#street-list` and `#house-list`;
+- GET requests under `/wp-json/cf7proxy/v1/streets` and `/wp-json/cf7proxy/v1/houses`, each with HTTP 200;
+- the observed house request carried `street_id=90691` and `query=1`.
+
+The request contract accepts both observed transports: the CF7 REST routes ending in `/cf7proxy/v1/streets` and `/cf7proxy/v1/houses`, or WordPress `admin-ajax.php` with the exact `cf7_proxy_streets` / `cf7_proxy_houses` action. Both variants must carry the expected query values, return HTTP 200, and provide the same V2 payload fields. The actual path, action, query, and selected response record are retained in evidence.
+
+## Fixtures
+
+Add confirmed, internally consistent V2 cases to `config/search_cases.json`. Each case must include:
+
+```json
+{
+  "case_id": "rtk_moscow_example",
+  "site": "rtk-home-internet.ru",
+  "url": "https://rtk-home-internet.ru/",
+  "form": "checkaddress",
+  "street_query": "<query>",
+  "expected_street": "<displayed street>",
+  "expected_locality_name": "<locality>",
+  "house_query": "<query>",
+  "expected_house": "<displayed house>"
+}
+```
+
+Two confirmed cases are configured for each requested landing: `Ленина, 1` in Кокошкино and `Рязанский проспект, 83/2 к2` in Moscow, for `rtk-home-internet.ru`, `internet-mts-home.online`, `akado-ru.online`, `rtk-internet.online`, `beeline-home.online`, `beelline-internet.ru`, and `rt-internet.online`. The second address comes from the supplied TASKDEV-3428 CSV and covers a compound house number. Fixture IDs are not used as expected values or matched. The test checks the selected street/house, locality or the city-level region markers when the API omits locality fields, V2 payload fields, and that the house request carries a numeric `street_id`. If the active form exposes its selected `IHouse` value, the test records it for the later verifier stage without asserting it.
+
+For the Moscow city-level address, the V2 street payload omits `locality`, `locality_name`, and `locality_type`; its locality is represented by `region_id=77`, `region_type=г`, and `region_url=moskva`. The house payload omits locality fields and retains `region_id=77`. The test checks these markers for that fixture. `internet-mts-home.online` currently uses the `admin-ajax.php` variant; the other observed sites use the CF7 REST variant. Both endpoint variants keep their exact action/path, query, response status, and V2 payload assertions strict.
+
+## Isolated local run
+
+From this package directory, install its pinned dependencies and run only the standalone search tests:
+
+```sh
+python3 -m venv .venv
+.venv/bin/python -m pip install -r requirements.txt
+.venv/bin/python -m playwright install chromium
+.venv/bin/python -m pytest -c pytest.ini --confcutdir=. tests -vv
+```
+
+When run from the existing monorepo, invoke it from the package directory or use `python -m pytest -c addresska2_search/pytest.ini --confcutdir=addresska2_search addresska2_search/tests` from the repository root. The package has its own dependencies and does not require the root A/B requirements.
+
+## Jenkins
+
+`Jenkinsfile` is standalone. Configure a Pipeline job to use this file as its script path. In the current monorepo use `addresska2_search/Jenkinsfile`; after moving this package to the root of its new repository use `Jenkinsfile`. The pipeline creates a virtual environment, installs the pinned requirements, installs Chromium into the shared Jenkins Playwright cache, runs search tests, and publishes JUnit XML plus archived Allure results. It expects a Linux Jenkins agent with Python 3 and permission to write to `/var/lib/jenkins/cache`.
+

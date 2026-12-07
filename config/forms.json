@@ -1,0 +1,67 @@
+{
+  "source": "Big_land_test_2: scenarios/rtk.py form selectors and suggestion selectors, copied as configuration only",
+  "forms": {
+    "checkaddress": {
+      "container": ".checkaddress__wrapper, form.checkaddress__form",
+      "open": ".checkaddress_address_button, button.checkaddress_address_button, a.checkaddress_address_button, .button-checkaddress, #btncheckaddress",
+      "street": ".checkaddress_address_street",
+      "house": ".checkaddress_address_house",
+      "suggestions": {
+        "street_list": "#street-list",
+        "house_list": "#house-list",
+        "items": ["[role='option']", "[role='listbox'] li", ".suggestions__item", ".suggestion-item", ".autocomplete__item", ".autocomplete-item", ".ui-menu-item", "[class*='suggest'] li", "[class*='autocomplete'] li", "[class*='dropdown'] li", "#street-list li", "#street-list [data-value]", "#house-list div", "#house-list li", "#house-list [data-value]"]
+      }
+    },
+    "connection": {
+      "open": "#btnup.connection_address_button, .connection_address_button, #btnup",
+      "open_from_cards": ".connection_address_card_button",
+      "street": ".connection_address_street, [name='AddresStreet'], #city[placeholder='Адрес'], #city",
+      "house": ".connection_address_house, [name='AddresHouse']",
+      "suggestions": {
+        "street_list": "#street-list",
+        "house_list": "#house-list",
+        "items": ["[role='option']", "[role='listbox'] li", ".suggestions__item", ".suggestion-item", ".autocomplete__item", ".autocomplete-item", ".ui-menu-item", "[class*='suggest'] li", "[class*='autocomplete'] li", "[class*='dropdown'] li", "#street-list li", "#street-list [data-value]", "#house-list div", "#house-list li", "#house-list [data-value]"]
+      }
+    },
+    "profit": {
+      "open": ".button-lead-catcher.profit_address_button, button.profit_address_button, a.profit_address_button, .profit_address_button",
+      "street": ".profit_address_street",
+      "house": ".profit_address_house",
+      "suggestions": {
+        "street_list": "#street-list",
+        "house_list": "#house-list",
+        "items": ["[role='option']", "[role='listbox'] li", ".suggestions__item", ".suggestion-item", ".autocomplete__item", ".autocomplete-item", ".ui-menu-item", "[class*='suggest'] li", "[class*='autocomplete'] li", "[class*='dropdown'] li", "#street-list li", "#street-list [data-value]", "#house-list div", "#house-list li", "#house-list [data-value]"]
+      }
+    },
+    "express-connection": {
+      "open": ".express-connection_address_button",
+      "street": ".express-connection_address_street",
+      "house": ".express-connection_address_house",
+      "suggestions": {
+        "street_list": "#street-list",
+        "house_list": "#house-list",
+        "items": ["[role='option']", "[role='listbox'] li", ".suggestions__item", ".suggestion-item", ".autocomplete__item", ".autocomplete-item", ".ui-menu-item", "[class*='suggest'] li", "[class*='autocomplete'] li", "[class*='dropdown'] li", "#street-list li", "#street-list [data-value]", "#house-list div", "#house-list li", "#house-list [data-value]"]
+      }
+    },
+    "undecided": {
+      "open": ".checkaddress-undecided",
+      "street": ".undecided_address_street, .checkaddress_address_street",
+      "house": ".undecided_address_house, .checkaddress_address_house",
+      "suggestions": {
+        "street_list": "#street-list",
+        "house_list": "#house-list",
+        "items": ["[role='option']", "[role='listbox'] li", ".suggestions__item", ".suggestion-item", ".autocomplete__item", ".autocomplete-item", ".ui-menu-item", "[class*='suggest'] li", "[class*='autocomplete'] li", "[class*='dropdown'] li", "#street-list li", "#street-list [data-value]", "#house-list div", "#house-list li", "#house-list [data-value]"]
+      }
+    },
+    "moving": {
+      "open": ".moving_address_button",
+      "street": ".moving_address_street",
+      "house": ".moving_address_house",
+      "suggestions": {
+        "street_list": "#street-list",
+        "house_list": "#house-list",
+        "items": ["[role='option']", "[role='listbox'] li", ".suggestions__item", ".suggestion-item", ".autocomplete__item", ".autocomplete-item", ".ui-menu-item", "[class*='suggest'] li", "[class*='autocomplete'] li", "[class*='dropdown'] li", "#street-list li", "#street-list [data-value]", "#house-list div", "#house-list li", "#house-list [data-value]"]
+      }
+    }
+  }
+}

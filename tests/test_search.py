@@ -1,0 +1,78 @@
+from __future__ import annotations
+
+import json
+
+import pytest
+
+from addresska2_search.configuration import load_form_config
+from addresska2_search.models import normalize_text, street_matches
+from addresska2_search.network import AddressSearchNetwork
+from addresska2_search.page import AddressSearchForm
+
+
+@pytest.mark.e2e
+def test_addresska2_search(address_case, page, tmp_path):
+    if address_case is None:
+        pytest.skip("Addresska 2 search fixtures have not been provided yet")
+
+    form_config = load_form_config(address_case.form)
+    network = AddressSearchNetwork(page)
+    network.start()
+    try:
+        address_form = AddressSearchForm(page, address_case, form_config)
+        selected_street_label, selected_house_label = address_form.search()
+        frontend_house_id = address_form.get_frontend_house_id()
+
+        street_request, street_record = network.validate_street(address_case)
+        house_request, house_record = network.validate_house(address_case)
+
+        normalized_street_label = normalize_text(selected_street_label)
+        assert street_matches(address_case.expected_street, selected_street_label), (
+            f"Selected street UI label does not contain the requested street: {selected_street_label!r}"
+        )
+        assert normalize_text(address_case.expected_locality_name) in normalized_street_label, (
+            f"Selected street UI label does not contain the expected locality: {selected_street_label!r}"
+        )
+        assert address_case.expected_house.replace(" ", "").lower() in selected_house_label.replace(" ", "").lower(), (
+            f"Selected house UI label mismatch: {selected_house_label!r}"
+        )
+
+        evidence = {
+            "case_id": address_case.case_id,
+            "site": address_case.site,
+            "url": address_case.url,
+            "form": address_case.form,
+            "address_model": "v2",
+            "selected_street_label": selected_street_label,
+            "selected_street": street_record,
+            "street_request": street_request.to_dict(),
+            "selected_house_label": selected_house_label,
+            "frontend_house_id_for_verifier": frontend_house_id,
+            "selected_house": house_record,
+            "house_request": house_request.to_dict(),
+        }
+        output = tmp_path / f"{address_case.case_id}.json"
+        output.write_text(json.dumps(evidence, ensure_ascii=False, indent=2), encoding="utf-8")
+        try:
+            import allure
+
+            allure.attach.file(str(output), name="addresska2-search-evidence", attachment_type=allure.attachment_type.JSON)
+            allure.attach(page.screenshot(full_page=True), name="addresska2-search-page", attachment_type=allure.attachment_type.PNG)
+        except ImportError:
+            pass
+    except Exception:
+        page.screenshot(path=str(tmp_path / f"{address_case.case_id}-failure.png"), full_page=True)
+        raise
+    finally:
+        network.stop()
+        try:
+            import allure
+
+            allure.attach(
+                json.dumps([request.to_dict() for request in network.requests], ensure_ascii=False, indent=2),
+                name="addresska2-network-events",
+                attachment_type=allure.attachment_type.JSON,
+            )
+        except ImportError:
+            pass
+
