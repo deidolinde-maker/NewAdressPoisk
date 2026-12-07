@@ -61,3 +61,5 @@ When run from the existing monorepo, invoke it from the package directory or use
 
 The Jenkins job must have the `browser_proxy_creds` Secret Text credential available. It must contain `host:port:user:password`; Jenkins binds it only for pytest as `BROWSER_PROXY_CREDS`, and Playwright applies it to Chromium. Keep the value out of the repository, console output, and test attachments. A local run without this environment variable uses the normal direct connection.
 
+Each Allure case is grouped by site and address. Its `payload-copy.json` attachment contains the search request and selected response record in copyable JSON. Jenkins publishes the Allure report and sends one summary alert through the existing Telegram proxy credentials (`telegram_proxy_url`, `telegram_proxy_auth_secret`, `tg_proxy_creds_survarius`) after each run. The alert contains result counts, failed case names, and the Jenkins build URL; credential values are not included.
+

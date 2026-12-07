@@ -58,6 +58,32 @@ pipeline {
                 def resultsDir = projectDir == '.' ? 'allure-results' : "${projectDir}/allure-results"
                 junit testResults: "${reportDir}/junit.xml", allowEmptyResults: true
                 archiveArtifacts artifacts: "${reportDir}/**,${resultsDir}/**", allowEmptyArchive: true
+                try {
+                    allure includeProperties: false, jdk: '', results: [[path: resultsDir]]
+                    echo 'Allure report published.'
+                } catch (Exception e) {
+                    echo "Allure publication skipped: ${e.getMessage()}"
+                }
+
+                def currentResult = currentBuild.currentResult ?: 'UNKNOWN'
+                try {
+                    withCredentials([
+                        string(credentialsId: 'telegram_proxy_url', variable: 'TELEGRAM_PROXY_URL'),
+                        string(credentialsId: 'telegram_proxy_auth_secret', variable: 'TELEGRAM_PROXY_AUTH_SECRET'),
+                        string(credentialsId: 'tg_proxy_creds_survarius', variable: 'TELEGRAM_PROXY_CREDS')
+                    ]) {
+                        withEnv([
+                            "CURRENT_RESULT=${currentResult}",
+                            'JUNIT_PATH=reports/junit.xml'
+                        ]) {
+                            dir(projectDir) {
+                                sh '.venv/bin/python notify_telegram.py'
+                            }
+                        }
+                    }
+                } catch (Exception e) {
+                    echo "Telegram notification failed; build result is unchanged: ${e.getMessage()}"
+                }
             }
         }
     }

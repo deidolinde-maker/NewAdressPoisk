@@ -25,6 +25,20 @@ def test_addresska2_search(address_case, page, tmp_path):
 
     form_config = load_form_config(address_case.form)
     network = AddressSearchNetwork(page)
+    try:
+        import allure
+
+        allure.dynamic.parent_suite("Addresska 2")
+        allure.dynamic.suite(address_case.site)
+        allure.dynamic.feature("Address search")
+        allure.dynamic.story(f"{address_case.expected_street}, {address_case.expected_house}")
+        allure.dynamic.title(f"{address_case.site}: {address_case.expected_street}, {address_case.expected_house}")
+        allure.dynamic.tag("addresska2", "search", address_case.site)
+        allure.dynamic.parameter("site", address_case.site)
+        allure.dynamic.parameter("street", address_case.street_query)
+        allure.dynamic.parameter("house", address_case.house_query)
+    except ImportError:
+        pass
     network.start()
     try:
         address_form = AddressSearchForm(page, address_case, form_config)
@@ -65,6 +79,15 @@ def test_addresska2_search(address_case, page, tmp_path):
             import allure
 
             allure.attach.file(str(output), name="addresska2-search-evidence", attachment_type=allure.attachment_type.JSON)
+            payload_copy = {
+                "street": {"request": street_request.to_dict(), "selected_response_record": street_record},
+                "house": {"request": house_request.to_dict(), "selected_response_record": house_record},
+            }
+            allure.attach(
+                json.dumps(payload_copy, ensure_ascii=False, indent=2),
+                name="payload-copy.json",
+                attachment_type=allure.attachment_type.JSON,
+            )
             allure.attach(page.screenshot(full_page=True), name="addresska2-search-page", attachment_type=allure.attachment_type.PNG)
         except ImportError:
             pass
@@ -79,6 +102,11 @@ def test_addresska2_search(address_case, page, tmp_path):
         try:
             import allure
 
+            allure.attach(
+                json.dumps([request.to_dict() for request in network.requests], ensure_ascii=False, indent=2),
+                name="payload-copy.json",
+                attachment_type=allure.attachment_type.JSON,
+            )
             allure.attach(
                 json.dumps([request.to_dict() for request in network.requests], ensure_ascii=False, indent=2),
                 name="addresska2-network-events",
