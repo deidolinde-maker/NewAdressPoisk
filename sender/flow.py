@@ -76,6 +76,14 @@ class Addresska2Sender:
     def _digits(value: str) -> str:
         return "".join(character for character in value if character.isdigit())
 
+    @classmethod
+    def _local_phone_digits(cls, value: str) -> str:
+        digits = cls._digits(value)
+        # Some Russian masks return the country code as part of input_value().
+        if len(digits) == 11 and digits.startswith("7"):
+            return digits[1:]
+        return digits
+
     def _active_form(self):
         if self.address_form.active_form is not None:
             return self.address_form.active_form
@@ -87,18 +95,33 @@ class Addresska2Sender:
         phone = form.locator(self.config["phone_selector"]).first
         if phone.count() == 0 or not phone.is_visible():
             raise AssertionError(f"Phone field is not visible: {self.config['phone_selector']}")
-        phone.scroll_into_view_if_needed()
-        phone.click(force=True)
-        phone.press_sequentially(self.config["phone"], delay=50)
-        actual_digits = self._digits(phone.input_value())
         expected_digits = self._digits(self.config["phone"])
-        if not actual_digits.endswith(expected_digits):
+        if len(expected_digits) != 10 or not expected_digits.startswith("9"):
+            raise AssertionError("Configured test phone must contain exactly 10 digits and start with 9")
+
+        phone.scroll_into_view_if_needed()
+        # Clear a prefilled country code/mask before setting the ten subscriber digits.
+        phone.fill("")
+        phone.fill(expected_digits)
+        actual_value = phone.input_value()
+        actual_local_digits = self._local_phone_digits(actual_value)
+
+        # If a mask drops characters on a bulk fill, retry as paced keyboard input.
+        if actual_local_digits != expected_digits:
+            phone.fill("")
+            phone.press_sequentially(expected_digits, delay=100)
+            actual_value = phone.input_value()
+            actual_local_digits = self._local_phone_digits(actual_value)
+
+        if actual_local_digits != expected_digits:
+            actual_digits = self._digits(actual_value)
             raise AssertionError(
-                "Phone input mismatch: expected last digits "
-                f"{expected_digits[-4:]}, actual length {len(actual_digits)}, "
-                f"actual prefix {actual_digits[:3]}, actual last 10 {actual_digits[-10:]}"
+                "Phone input mismatch: expected exactly 10 subscriber digits starting with 9; "
+                f"actual subscriber digit count {len(actual_local_digits)}, "
+                f"actual value digit count {len(actual_digits)}, prefix {actual_digits[:3]}, "
+                f"last 10 digits {actual_digits[-10:]}"
             )
-        print(f"[sender] Test phone entered ({len(actual_digits)} digits)")
+        print("[sender] Test phone entered (10 subscriber digits; +7 country code handled by mask)")
 
     def _confirm_expected_region(self) -> None:
         selectors = self.config.get("region_confirm_selectors", [])

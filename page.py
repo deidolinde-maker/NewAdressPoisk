@@ -177,7 +177,11 @@ class AddressSearchForm:
     def _suggestion_rows(self, list_name: str):
         suggestions = self.form_config["suggestions"]
         specific_item_selectors = suggestions.get(f"{list_name}_items")
-        item_selectors = specific_item_selectors or suggestions["items"]
+        item_selectors = list(specific_item_selectors or suggestions["items"])
+        if self.case.site == "beeline-internet.online" and list_name == "house_list":
+            # Beeline renders house options as direct children of #house-list;
+            # those rows have no role/class selector in the current theme.
+            item_selectors.append(":scope > *")
         for roots in self._suggestion_roots(list_name):
             for root_index in range(roots.count()):
                 root = roots.nth(root_index)
