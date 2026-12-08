@@ -27,7 +27,8 @@ class AddressSearchForm:
         return None
 
     def open(self) -> None:
-        self.page.goto(self.case.url, wait_until="domcontentloaded")
+        if self.page.url.rstrip("/") != self.case.url.rstrip("/"):
+            self.page.goto(self.case.url, wait_until="domcontentloaded")
         street = self._first_visible(self.page.locator(self.form_config["street"]))
         if street is not None:
             return
@@ -51,7 +52,11 @@ class AddressSearchForm:
 
     def _input(self, field: str):
         selector = self.form_config[field]
-        element = self._first_visible(self.page.locator(selector))
+        container_selector = self.form_config.get("container")
+        container = self._first_visible(self.page.locator(container_selector)) if container_selector else None
+        element = self._first_visible(container.locator(selector)) if container is not None else None
+        if element is None:
+            element = self._first_visible(self.page.locator(selector))
         if element is None:
             raise AssertionError(f"Visible {field} input not found for {self.case.form}: {selector}")
         form = element.locator("xpath=ancestor::form[1]")
@@ -61,7 +66,9 @@ class AddressSearchForm:
 
     def _within_active_form(self, selector: str):
         if self.active_form is not None:
-            return self.active_form.locator(selector)
+            scoped = self.active_form.locator(selector)
+            if scoped.count():
+                return scoped
         return self.page.locator(selector)
 
     def get_frontend_house_id(self) -> str | None:

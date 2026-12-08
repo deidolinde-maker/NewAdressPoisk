@@ -1,32 +1,59 @@
 {
   "sites": {
+    "beeline-internet.online": {
+      "enabled": true,
+      "base_url": "https://beeline-internet.online/",
+      "priority": 1
+    },
+    "mts-home.online": {
+      "enabled": true,
+      "base_url": "https://mts-home.online/",
+      "priority": 2
+    },
+    "mts-home-online.ru": {
+      "enabled": true,
+      "base_url": "https://mts-home-online.ru/",
+      "priority": 3
+    },
+    "mts-home-gpon.ru": {
+      "enabled": true,
+      "base_url": "https://mts-home-gpon.ru/",
+      "priority": 4
+    },
     "rtk-home-internet.ru": {
       "enabled": true,
-      "base_url": "https://rtk-home-internet.ru/"
+      "base_url": "https://rtk-home-internet.ru/",
+      "priority": 22
     },
     "internet-mts-home.online": {
       "enabled": true,
-      "base_url": "https://internet-mts-home.online/"
+      "base_url": "https://internet-mts-home.online/",
+      "priority": 21
     },
     "akado-ru.online": {
       "enabled": true,
-      "base_url": "https://akado-ru.online/"
+      "base_url": "https://akado-ru.online/",
+      "priority": 20
     },
     "rtk-internet.online": {
       "enabled": true,
-      "base_url": "https://rtk-internet.online/"
+      "base_url": "https://rtk-internet.online/",
+      "priority": 19
     },
     "beeline-home.online": {
       "enabled": true,
-      "base_url": "https://beeline-home.online/"
+      "base_url": "https://beeline-home.online/",
+      "priority": 18
     },
     "beelline-internet.ru": {
       "enabled": true,
-      "base_url": "https://beelline-internet.ru/"
+      "base_url": "https://beelline-internet.ru/",
+      "priority": 17
     },
     "rt-internet.online": {
       "enabled": true,
-      "base_url": "https://rt-internet.online/"
+      "base_url": "https://rt-internet.online/",
+      "priority": 15
     }
   }
 }
