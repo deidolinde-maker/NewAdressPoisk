@@ -16,6 +16,7 @@ class AddressSearchForm:
         self.case = case
         self.form_config = form_config
         self.active_form = None
+        self.active_input = None
 
     @staticmethod
     def _first_visible(locator):
@@ -94,6 +95,7 @@ class AddressSearchForm:
             self.active_form = form
         elif container is not None:
             self.active_form = container
+        self.active_input = element
         return element
 
     def _within_active_form(self, selector: str):
@@ -106,6 +108,15 @@ class AddressSearchForm:
     def _suggestion_roots(self, list_name: str):
         selector = self.form_config["suggestions"][list_name]
         roots = []
+        if self.active_input is not None:
+            for attribute in ("aria-controls", "aria-owns"):
+                try:
+                    controlled_ids = (self.active_input.get_attribute(attribute) or "").split()
+                except Exception:
+                    controlled_ids = []
+                for controlled_id in controlled_ids:
+                    escaped_id = controlled_id.replace("\\", "\\\\").replace('"', '\\"')
+                    roots.append(self.page.locator(f'[id="{escaped_id}"]'))
         if self.active_form is not None:
             roots.append(self.active_form.locator(selector))
         roots.append(self.page.locator(selector))
@@ -114,13 +125,8 @@ class AddressSearchForm:
     def _wait_for_suggestion_list(self, list_name: str, timeout_ms: int = 15000) -> None:
         deadline = time.monotonic() + timeout_ms / 1000
         while time.monotonic() < deadline:
-            for roots in self._suggestion_roots(list_name):
-                for index in range(roots.count()):
-                    try:
-                        if roots.nth(index).is_visible():
-                            return
-                    except Exception:
-                        continue
+            if self._suggestion_rows(list_name):
+                return
             self.page.wait_for_timeout(100)
         raise AssertionError(f"No visible {list_name} suggestions appeared within {timeout_ms} ms")
 
@@ -155,6 +161,8 @@ class AddressSearchForm:
 
     def _suggestion_rows(self, list_name: str):
         suggestions = self.form_config["suggestions"]
+        specific_item_selectors = suggestions.get(f"{list_name}_items")
+        item_selectors = specific_item_selectors or suggestions["items"]
         for roots in self._suggestion_roots(list_name):
             for root_index in range(roots.count()):
                 root = roots.nth(root_index)
@@ -163,11 +171,19 @@ class AddressSearchForm:
                         continue
                 except Exception:
                     continue
-                for selector in suggestions["items"]:
+                for selector in item_selectors:
                     rows = root.locator(selector)
                     visible = [rows.nth(i) for i in range(rows.count()) if rows.nth(i).is_visible()]
                     if visible:
                         return visible
+        # Some MTS Next builds render the test-id rows in a portal outside the form.
+        # The aria-controls/aria-owns roots above are preferred; this is a narrow fallback.
+        if self.active_input is not None and specific_item_selectors:
+            for selector in item_selectors:
+                rows = self.page.locator(selector)
+                visible = [rows.nth(i) for i in range(rows.count()) if rows.nth(i).is_visible()]
+                if visible:
+                    return visible
         return []
 
     def _select_suggestion(self, *, list_name: str, expected: str, normalize) -> str:
@@ -197,6 +213,11 @@ class AddressSearchForm:
             ]
             if with_locality:
                 candidates = with_locality
+            elif self.case.expected_locality_name and len(candidates) > 1:
+                raise AssertionError(
+                    f"Street suggestions matched {expected!r}, but none matched expected locality "
+                    f"{self.case.expected_locality_name!r}: {[label for _, label in candidates]}"
+                )
         if len(candidates) != 1:
             raise AssertionError(
                 f"Suggestion {expected!r} is ambiguous in {list_name}: {[label for _, label in candidates]}"

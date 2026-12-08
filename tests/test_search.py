@@ -51,7 +51,23 @@ def test_addresska2_search(address_case, page, tmp_path):
 
         form_config = load_form_config(str(version["locator_mode"]))
         address_form = AddressSearchForm(page, address_case, form_config)
-        selected_street_label, selected_house_label = address_form.search()
+        try:
+            selected_street_label, selected_house_label = address_form.search()
+        except AssertionError as exc:
+            failed_request = next(
+                (
+                    request
+                    for request in reversed(network.requests)
+                    if request.status is not None and request.status >= 400
+                ),
+                None,
+            )
+            if failed_request is not None:
+                raise AssertionError(
+                    f"{exc}; {failed_request.kind} endpoint returned HTTP "
+                    f"{failed_request.status} ({failed_request.endpoint_variant}): {failed_request.url}"
+                ) from exc
+            raise
         frontend_house_id = address_form.get_frontend_house_id()
 
         street_request, street_record = network.validate_street(address_case)
@@ -101,8 +117,16 @@ def test_addresska2_search(address_case, page, tmp_path):
         except ImportError:
             pass
     except Exception:
+        failure_screenshot = tmp_path / f"{address_case.case_id}-failure.png"
         try:
-            page.screenshot(path=str(tmp_path / f"{address_case.case_id}-failure.png"), full_page=True, timeout=5000)
+            page.screenshot(path=str(failure_screenshot), full_page=True, timeout=5000)
+            import allure
+
+            allure.attach.file(
+                str(failure_screenshot),
+                name="addresska2-search-failure",
+                attachment_type=allure.attachment_type.PNG,
+            )
         except Exception:
             pass
         raise

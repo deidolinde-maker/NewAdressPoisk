@@ -105,6 +105,18 @@ def detect_next_version(page, case) -> dict[str, object]:
         page.remove_listener("console", capture_site_version)
 
     console_version = console_versions[-1] if console_versions else ""
+    mts_home_online_wordpress_dom = False
+    if host == MTS_HOME_ONLINE_NEXT_HOST:
+        try:
+            # This host currently serves a classic WordPress/CF7 checkaddress form.
+            # Keep it distinct from the Next theme, whose test IDs are checked above.
+            mts_home_online_wordpress_dom = page.locator(
+                ".checkaddress [class*='wpcf7-f'], "
+                ".checkaddress form.wpcf7-form"
+            ).count() > 0
+        except Exception:
+            mts_home_online_wordpress_dom = False
+
     if host == MTS_HOME_ONLINE_HOST:
         try:
             mts_wordpress_new_dom = page.locator(
@@ -118,6 +130,11 @@ def detect_next_version(page, case) -> dict[str, object]:
     is_next = console_version.lower() == "next" or storage_marker
     is_mts_gpon_next = host == MTS_HOME_GPON_HOST and (is_next or mts_next_dom)
     is_mts_home_online_next = host == MTS_HOME_ONLINE_NEXT_HOST and (is_next or mts_next_dom)
+    is_mts_home_online_wordpress = (
+        host == MTS_HOME_ONLINE_NEXT_HOST
+        and mts_home_online_wordpress_dom
+        and not is_mts_home_online_next
+    )
     is_mts_online_new = host == MTS_HOME_ONLINE_HOST and (
         console_version.lower() == "wordpress_new" or mts_wordpress_new_dom
     )
@@ -148,10 +165,12 @@ def detect_next_version(page, case) -> dict[str, object]:
         "mts_home_online_next_dom_marker_present": (
             mts_next_dom if host == MTS_HOME_ONLINE_NEXT_HOST else False
         ),
+        "mts_home_online_wordpress_dom_marker_present": mts_home_online_wordpress_dom,
         "mts_wordpress_new_dom_marker_present": mts_wordpress_new_dom,
         "detected_version": (
             "Next" if is_next or is_mts_gpon_next or is_mts_home_online_next else
             "wordpress_new" if is_mts_online_new else
+            "WordPress" if is_mts_home_online_wordpress else
             console_version or "Unknown"
         ),
         "locator_mode": form_config,
