@@ -115,6 +115,7 @@ def detect_next_version(page, case) -> dict[str, object]:
     is_mts_online_new = host == MTS_HOME_ONLINE_HOST and (
         console_version.lower() == "wordpress_new" or mts_wordpress_new_dom
     )
+    is_mts_online_old = host == MTS_HOME_ONLINE_HOST and console_version.lower() == "wordpress_old"
     is_beeline_next = host == BEELINE_NEXT_SKIP_HOST and is_next
     unsupported_next = is_next and not is_mts_gpon_next and not is_mts_online_new
     form_config = case.form
@@ -122,6 +123,9 @@ def detect_next_version(page, case) -> dict[str, object]:
         form_config = "mts-next-checkaddress"
     elif is_mts_online_new:
         form_config = "mts-wordpress-new"
+    elif is_mts_online_old:
+        # The old MTS .ru page exposes the CF7 checkaddress form, not a connection form.
+        form_config = "checkaddress"
     result = {
         "site": case.site,
         "console_site_version": console_version or None,
@@ -134,10 +138,12 @@ def detect_next_version(page, case) -> dict[str, object]:
             console_version or "Unknown"
         ),
         "locator_mode": form_config,
-        "decision": "skip" if is_beeline_next or unsupported_next else "continue",
+        "decision": "skip" if is_beeline_next or unsupported_next or is_mts_online_new else "continue",
         "skip_reason": (
             "Beeline Next is outside the current search scope"
             if is_beeline_next else
+            "mts-home-online.ru wordpress_new does not use Addresska 2"
+            if is_mts_online_new else
             "Next locator mode is not defined for this site"
             if unsupported_next else None
         ),
