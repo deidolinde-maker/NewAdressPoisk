@@ -77,10 +77,10 @@ class Addresska2Sender:
         return "".join(character for character in value if character.isdigit())
 
     @classmethod
-    def _local_phone_digits(cls, value: str) -> str:
+    def _mts_subscriber_digits(cls, value: str) -> str:
         digits = cls._digits(value)
-        # Some Russian masks return the country code as part of input_value().
-        if len(digits) == 11 and digits.startswith("7"):
+        # MTS keeps +7 in the masked value; compare the subscriber part only.
+        if digits.startswith("7"):
             return digits[1:]
         return digits
 
@@ -100,28 +100,49 @@ class Addresska2Sender:
             raise AssertionError("Configured test phone must contain exactly 10 digits and start with 9")
 
         phone.scroll_into_view_if_needed()
-        # Clear a prefilled country code/mask before setting the ten subscriber digits.
-        phone.fill("")
-        phone.fill(expected_digits)
-        actual_value = phone.input_value()
-        actual_local_digits = self._local_phone_digits(actual_value)
-
-        # If a mask drops characters on a bulk fill, retry as paced keyboard input.
-        if actual_local_digits != expected_digits:
-            phone.fill("")
+        site = str(getattr(getattr(self.address_form, "case", None), "site", "")).lower()
+        if "mts" in site:
+            phone.click(force=True)
             phone.press_sequentially(expected_digits, delay=100)
             actual_value = phone.input_value()
-            actual_local_digits = self._local_phone_digits(actual_value)
-
-        if actual_local_digits != expected_digits:
             actual_digits = self._digits(actual_value)
+            subscriber_digits = self._mts_subscriber_digits(actual_value)
+
+            # Some MTS masks retain +7 and accept only nine subscriber digits on
+            # the first pass. Complete only that known partial-mask result.
+            if (
+                actual_digits.startswith("7")
+                and 0 < len(subscriber_digits) < len(expected_digits)
+                and set(subscriber_digits) == {expected_digits[0]}
+            ):
+                missing_digits = expected_digits[len(subscriber_digits):]
+                phone.press("End")
+                phone.press_sequentially(missing_digits, delay=100)
+                actual_value = phone.input_value()
+                actual_digits = self._digits(actual_value)
+                subscriber_digits = self._mts_subscriber_digits(actual_value)
+
+            if subscriber_digits != expected_digits:
+                raise AssertionError(
+                    "MTS phone input mismatch: expected 10 subscriber digits starting with 9; "
+                    f"actual subscriber digit count {len(subscriber_digits)}, "
+                    f"actual value digit count {len(actual_digits)}, prefix {actual_digits[:3]}"
+                )
+            print("[sender] MTS test phone entered (10 subscriber digits; +7 country code handled by mask)")
+            return
+
+        # Preserve the original input behavior for non-MTS masks. Their fields
+        # may include a country prefix that should remain part of the value.
+        phone.click(force=True)
+        phone.press_sequentially(self.config["phone"], delay=50)
+        actual_digits = self._digits(phone.input_value())
+        if not actual_digits.endswith(expected_digits):
             raise AssertionError(
-                "Phone input mismatch: expected exactly 10 subscriber digits starting with 9; "
-                f"actual subscriber digit count {len(actual_local_digits)}, "
-                f"actual value digit count {len(actual_digits)}, prefix {actual_digits[:3]}, "
-                f"last 10 digits {actual_digits[-10:]}"
+                "Phone input mismatch: expected last digits "
+                f"{expected_digits[-4:]}, actual length {len(actual_digits)}, "
+                f"actual prefix {actual_digits[:3]}, actual last 10 {actual_digits[-10:]}"
             )
-        print("[sender] Test phone entered (10 subscriber digits; +7 country code handled by mask)")
+        print(f"[sender] Test phone entered ({len(actual_digits)} digits)")
 
     def _confirm_expected_region(self) -> None:
         selectors = self.config.get("region_confirm_selectors", [])
