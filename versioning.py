@@ -9,13 +9,18 @@ NEXT_STORAGE_KEY = "landing-yandex-events:v1"
 NEXT_VERSION_WAIT_MS = 1500
 BEELINE_NEXT_SKIP_HOST = "beeline-internet.online"
 MTS_HOME_ONLINE_HOST = "mts-home-online.ru"
+MTS_HOME_ONLINE_NEXT_HOST = "mts-home.online"
 MTS_HOME_GPON_HOST = "mts-home-gpon.ru"
 
 
 def _version_probe_url(url: str) -> str:
     parsed = urlsplit(url)
     host = (parsed.hostname or "").lower().rstrip(".")
-    use_yandex_debug = host == BEELINE_NEXT_SKIP_HOST or host == MTS_HOME_ONLINE_HOST
+    use_yandex_debug = host in {
+        BEELINE_NEXT_SKIP_HOST,
+        MTS_HOME_ONLINE_HOST,
+        MTS_HOME_ONLINE_NEXT_HOST,
+    }
     if not use_yandex_debug or "_ym_debug=" in parsed.query:
         return url
     query = f"{parsed.query}&_ym_debug=1" if parsed.query else "_ym_debug=1"
@@ -82,7 +87,7 @@ def detect_next_version(page, case) -> dict[str, object]:
                 ))
             except Exception:
                 storage_marker = False
-            if host == MTS_HOME_GPON_HOST:
+            if host in {MTS_HOME_GPON_HOST, MTS_HOME_ONLINE_NEXT_HOST}:
                 try:
                     mts_next_dom = page.locator(
                         "[data-testid='mts-address-street-input'], "
@@ -112,14 +117,20 @@ def detect_next_version(page, case) -> dict[str, object]:
 
     is_next = console_version.lower() == "next" or storage_marker
     is_mts_gpon_next = host == MTS_HOME_GPON_HOST and (is_next or mts_next_dom)
+    is_mts_home_online_next = host == MTS_HOME_ONLINE_NEXT_HOST and (is_next or mts_next_dom)
     is_mts_online_new = host == MTS_HOME_ONLINE_HOST and (
         console_version.lower() == "wordpress_new" or mts_wordpress_new_dom
     )
     is_mts_online_old = host == MTS_HOME_ONLINE_HOST and console_version.lower() == "wordpress_old"
     is_beeline_next = host == BEELINE_NEXT_SKIP_HOST and is_next
-    unsupported_next = is_next and not is_mts_gpon_next and not is_mts_online_new
+    unsupported_next = (
+        is_next
+        and not is_mts_gpon_next
+        and not is_mts_home_online_next
+        and not is_mts_online_new
+    )
     form_config = case.form
-    if is_mts_gpon_next:
+    if is_mts_gpon_next or is_mts_home_online_next:
         form_config = "mts-next-checkaddress"
     elif is_mts_online_new:
         form_config = "mts-wordpress-new"
@@ -128,12 +139,18 @@ def detect_next_version(page, case) -> dict[str, object]:
         form_config = "checkaddress"
     result = {
         "site": case.site,
+        "version_probe_url": _version_probe_url(case.url),
         "console_site_version": console_version or None,
         "next_storage_marker_present": storage_marker,
-        "mts_gpon_next_dom_marker_present": mts_next_dom,
+        "mts_gpon_next_dom_marker_present": (
+            mts_next_dom if host == MTS_HOME_GPON_HOST else False
+        ),
+        "mts_home_online_next_dom_marker_present": (
+            mts_next_dom if host == MTS_HOME_ONLINE_NEXT_HOST else False
+        ),
         "mts_wordpress_new_dom_marker_present": mts_wordpress_new_dom,
         "detected_version": (
-            "Next" if is_next or is_mts_gpon_next else
+            "Next" if is_next or is_mts_gpon_next or is_mts_home_online_next else
             "wordpress_new" if is_mts_online_new else
             console_version or "Unknown"
         ),
