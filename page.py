@@ -103,6 +103,27 @@ class AddressSearchForm:
                 return scoped
         return self.page.locator(selector)
 
+    def _suggestion_roots(self, list_name: str):
+        selector = self.form_config["suggestions"][list_name]
+        roots = []
+        if self.active_form is not None:
+            roots.append(self.active_form.locator(selector))
+        roots.append(self.page.locator(selector))
+        return roots
+
+    def _wait_for_suggestion_list(self, list_name: str, timeout_ms: int = 15000) -> None:
+        deadline = time.monotonic() + timeout_ms / 1000
+        while time.monotonic() < deadline:
+            for roots in self._suggestion_roots(list_name):
+                for index in range(roots.count()):
+                    try:
+                        if roots.nth(index).is_visible():
+                            return
+                    except Exception:
+                        continue
+            self.page.wait_for_timeout(100)
+        raise AssertionError(f"No visible {list_name} suggestions appeared within {timeout_ms} ms")
+
     def get_frontend_house_id(self) -> str | None:
         """Read the selected house value for the later verifier stage.
 
@@ -134,12 +155,19 @@ class AddressSearchForm:
 
     def _suggestion_rows(self, list_name: str):
         suggestions = self.form_config["suggestions"]
-        root = self._within_active_form(suggestions[list_name])
-        for selector in suggestions["items"]:
-            rows = root.locator(selector)
-            visible = [rows.nth(i) for i in range(rows.count()) if rows.nth(i).is_visible()]
-            if visible:
-                return visible
+        for roots in self._suggestion_roots(list_name):
+            for root_index in range(roots.count()):
+                root = roots.nth(root_index)
+                try:
+                    if not root.is_visible():
+                        continue
+                except Exception:
+                    continue
+                for selector in suggestions["items"]:
+                    rows = root.locator(selector)
+                    visible = [rows.nth(i) for i in range(rows.count()) if rows.nth(i).is_visible()]
+                    if visible:
+                        return visible
         return []
 
     def _select_suggestion(self, *, list_name: str, expected: str, normalize) -> str:
@@ -181,18 +209,14 @@ class AddressSearchForm:
         self.open()
         street_input = self._input("street")
         street_input.fill(self.case.street_query)
-        self._within_active_form(self.form_config["suggestions"]["street_list"]).wait_for(
-            state="visible", timeout=15000
-        )
+        self._wait_for_suggestion_list("street_list")
         selected_street = self._select_suggestion(
             list_name="street_list", expected=self.case.expected_street, normalize=normalize_text
         )
 
         house_input = self._input("house")
         house_input.fill(self.case.house_query)
-        self._within_active_form(self.form_config["suggestions"]["house_list"]).wait_for(
-            state="visible", timeout=15000
-        )
+        self._wait_for_suggestion_list("house_list")
         selected_house = self._select_suggestion(
             list_name="house_list", expected=self.case.expected_house, normalize=normalize_house
         )

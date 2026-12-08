@@ -10,7 +10,7 @@
     },
     "connection": {
       "phone_selector": ".connection_address_phone, [name='Phone']",
-      "submit_selector": ".connection_address_button_send, #submit.connection_address_button_send, #submit"
+      "submit_selector": ".connection_address_button_send, #submit.connection_address_button_send, #submit, input[type='submit'].popup_checkaddress_address_button_send"
     },
     "mts-next-checkaddress": {
       "phone_selector": "[data-testid='mts-address-phone-input']",
