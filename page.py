@@ -59,6 +59,11 @@ class AddressSearchForm:
     def open(self) -> None:
         if self.page.url.rstrip("/") != self.case.url.rstrip("/"):
             self.page.goto(self.case.url, wait_until="domcontentloaded")
+        region_accept_selector = self.form_config.get("region_accept")
+        if region_accept_selector:
+            region_accept = self._first_visible(self.page.locator(region_accept_selector))
+            if region_accept is not None:
+                region_accept.click()
         street_locator = self.page.locator(self.form_config["street"])
         street = self._first_visible_editable(street_locator)
         if street is not None:
