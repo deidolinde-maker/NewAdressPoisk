@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import time
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
@@ -147,6 +148,7 @@ class Addresska2Sender:
         before_requests = len(self.requests)
         submit.scroll_into_view_if_needed()
         print(f"[sender] Clicking submit on {self.page.url}")
+        submit_started_at = datetime.now(timezone.utc).isoformat()
         submit.click()
         deadline = time.monotonic() + self.config["submit_timeout_ms"] / 1000
         success_reason = self._success_reason()
@@ -164,6 +166,8 @@ class Addresska2Sender:
 
         return {
             "phone": self.config["phone"],
+            "submit_started_at": submit_started_at,
+            "confirmed_at": datetime.now(timezone.utc).isoformat(),
             "success_reason": success_reason,
             "final_url": self.page.url,
             "submit_requests": self.requests[before_requests:],

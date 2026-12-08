@@ -80,6 +80,19 @@ class AddressSearchForm:
         )
         return str(value) if value else None
 
+    def get_frontend_street_id(self) -> str | None:
+        """Read the selected street value without using it as a search assertion."""
+        house_input = self._input("house")
+        value = house_input.evaluate(
+            """el => {
+                const form = el.closest('form');
+                if (!form) return null;
+                const selectedStreet = form.querySelector("input[name='IStreet']");
+                return selectedStreet?.value || null;
+            }"""
+        )
+        return str(value) if value else None
+
     def _suggestion_rows(self, list_name: str):
         suggestions = self.form_config["suggestions"]
         root = self._within_active_form(suggestions[list_name])

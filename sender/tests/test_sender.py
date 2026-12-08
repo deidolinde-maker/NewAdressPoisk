@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
+from urllib.parse import urlsplit
 
 import pytest
 
@@ -22,7 +24,7 @@ SENDER_CONFIG_PATH = Path(__file__).resolve().parents[1] / "config" / "sender.js
 
 
 @pytest.mark.e2e
-def test_addresska2_sender(address_case, page, tmp_path):
+def test_addresska2_sender(address_case, page, tmp_path, addresska2_run_meta):
     search_config = load_form_config(address_case.form)
     sender_config = load_sender_config(SENDER_CONFIG_PATH)
     search_network = AddressSearchNetwork(page)
@@ -46,6 +48,10 @@ def test_addresska2_sender(address_case, page, tmp_path):
     try:
         address_form = AddressSearchForm(page, address_case, search_config)
         selected_street, selected_house = address_form.search()
+        selected_street_id = address_form.get_frontend_street_id()
+        selected_house_id = address_form.get_frontend_house_id()
+        if not selected_house_id:
+            raise AssertionError("Selected house has no frontend IHouse ID; verifier handoff cannot be created")
         print(f"[sender] Address selected: {address_case.expected_street}, {address_case.expected_house}")
         sender = Addresska2Sender(page, address_form, sender_config)
         sender.start_recording()
@@ -57,16 +63,74 @@ def test_addresska2_sender(address_case, page, tmp_path):
             "url": address_case.url,
             "selected_street": selected_street,
             "selected_house": selected_house,
+            "frontend_street_id_for_verifier": selected_street_id,
+            "frontend_house_id_for_verifier": selected_house_id,
+            "run_id": addresska2_run_meta["run_id"],
+            "build_number": addresska2_run_meta["build_number"],
             "address_search_requests": [request.to_dict() for request in search_network.requests],
             "submission": submission,
         }
         output = tmp_path / f"{address_case.case_id}-sender.json"
         output.write_text(json.dumps(evidence, ensure_ascii=False, indent=2), encoding="utf-8")
 
+        # Keep the configured test phone for DB correlation; omit raw request bodies.
+        handoff = {
+            "schema_version": 1,
+            "run_id": addresska2_run_meta["run_id"],
+            "build_number": addresska2_run_meta["build_number"],
+            "case_id": address_case.case_id,
+            "site": address_case.site,
+            "start_url": address_case.url,
+            # Flat fields follow the shape consumed by the existing Orders verifier.
+            "domain": (urlsplit(address_case.url).hostname or "").lower(),
+            "base_url": address_case.url,
+            "form_type": address_case.form,
+            "submit_success": True,
+            "submit_time": submission["submit_started_at"],
+            "phone": submission["phone"],
+            "street_id": selected_street_id,
+            "house": selected_house,
+            "frontend_house_id": selected_house_id,
+            "address_model": "addresska2_v2",
+            "address": {
+                "selected_street": selected_street,
+                "frontend_street_id": selected_street_id,
+                "selected_house": selected_house,
+                "frontend_house_id": selected_house_id,
+            },
+            "submission": {
+                "confirmed": True,
+                "phone": submission["phone"],
+                "submit_started_at": submission["submit_started_at"],
+                "confirmed_at": submission["confirmed_at"],
+                "success_reason": submission["success_reason"],
+                "final_url": submission["final_url"],
+            },
+        }
+        handoff_relative_path = Path(addresska2_run_meta["run_id"]) / f"{address_case.case_id}.json"
+        workspace_handoff_root = Path(__file__).resolve().parents[1] / "artifacts" / "verifier-handoff"
+        handoff_path = workspace_handoff_root / handoff_relative_path
+        handoff_targets = [handoff_path]
+
+        # AI Admin's TypeScript verifier reads cases from Jenkins' shared directory.
+        shared_handoff_root = os.getenv("ADDRESSKA2_VERIFIER_HANDOFF_DIR", "").strip()
+        if shared_handoff_root:
+            shared_handoff_path = Path(shared_handoff_root) / handoff_relative_path
+            if shared_handoff_path != handoff_path:
+                handoff_targets.append(shared_handoff_path)
+
+        serialized_handoff = json.dumps(handoff, ensure_ascii=False, indent=2)
+        for target in handoff_targets:
+            target.parent.mkdir(parents=True, exist_ok=True)
+            temporary_path = target.with_name(f".{target.name}.{os.getpid()}.tmp")
+            temporary_path.write_text(serialized_handoff, encoding="utf-8")
+            temporary_path.replace(target)
+
         try:
             import allure
 
             allure.attach.file(str(output), name="sender-evidence.json", attachment_type=allure.attachment_type.JSON)
+            allure.attach.file(str(handoff_path), name="verifier-handoff.json", attachment_type=allure.attachment_type.JSON)
             allure.attach(
                 json.dumps(submission, ensure_ascii=False, indent=2),
                 name="sender-payload-copy.json",

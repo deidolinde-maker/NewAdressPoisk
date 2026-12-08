@@ -16,13 +16,14 @@ pipeline {
         PYTHONUNBUFFERED = '1'
         PLAYWRIGHT_BROWSERS_PATH = '/var/lib/jenkins/cache/ms-playwright'
         PIP_CACHE_DIR = '/var/lib/jenkins/cache/pip'
+        ADDRESSKA2_VERIFIER_HANDOFF_DIR = '/var/lib/jenkins/shared/testNewAddressPoisk/addresska2_sender'
     }
 
     stages {
         stage('Install sender dependencies') {
             steps {
                 sh '''
-                    mkdir -p "$PLAYWRIGHT_BROWSERS_PATH" "$PIP_CACHE_DIR" sender/reports
+                    mkdir -p "$PLAYWRIGHT_BROWSERS_PATH" "$PIP_CACHE_DIR" "$ADDRESSKA2_VERIFIER_HANDOFF_DIR" sender/reports
                     rm -f sender/reports/junit.xml
                     python3 -m venv .venv-sender
                     .venv-sender/bin/python -m pip install --disable-pip-version-check -r sender/requirements.txt
@@ -47,7 +48,7 @@ pipeline {
     post {
         always {
             junit testResults: 'sender/reports/junit.xml', allowEmptyResults: true
-            archiveArtifacts artifacts: 'sender/reports/**,sender/allure-results/**', allowEmptyArchive: true
+            archiveArtifacts artifacts: 'sender/reports/**,sender/allure-results/**,sender/artifacts/verifier-handoff/**', allowEmptyArchive: true
             script {
                 try {
                     allure includeProperties: false, jdk: '', results: [[path: 'sender/allure-results']]

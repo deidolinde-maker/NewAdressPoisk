@@ -4,6 +4,8 @@ This sender is an independent suite in its own folder. It reuses the confirmed A
 
 There are 14 cases: two addresses on each of the seven landing sites. Each case submits one test lead. The test intentionally does not retry a submission after an uncertain result, to avoid duplicate leads.
 
+After a confirmed submission, each case writes a JSON record under `<ADDRESSKA2_VERIFIER_HANDOFF_DIR>/<run_id>/<case_id>.json` for the AI Admin TypeScript verifier. It also keeps a workspace copy at `sender/artifacts/verifier-handoff/<run_id>/<case_id>.json` for Allure and Jenkins build artifacts. The record includes run/build identity, submit result/time, test phone, site/domain, form type, selected address labels, frontend `IStreet`/`IHouse` values, and flat order-correlation fields (`phone`, `submit_time`, `domain`, `street_id`, `house`). The frontend house ID is explicitly named `frontend_house_id`; it must not be treated as `client_address.address_id` during order lookup. Writes are atomic; raw form request bodies are excluded. Locally, when the shared-directory variable is unset, only the workspace copy is written.
+
 Run locally from the repository root after installing `sender/requirements.txt`.
 On Windows PowerShell:
 
