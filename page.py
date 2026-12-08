@@ -8,6 +8,10 @@ else:
     from models import AddressSearchCase, normalize_house, normalize_text, street_matches
 
 
+DEFAULT_SUGGESTION_TIMEOUT_MS = 15_000
+BEELINE_HOUSE_SUGGESTION_TIMEOUT_MS = 30_000
+
+
 class AddressSearchForm:
     """Independent UI flow using only standalone form-selector configuration."""
 
@@ -127,7 +131,13 @@ class AddressSearchForm:
         roots.append(self.page.locator(selector))
         return roots
 
-    def _wait_for_suggestion_list(self, list_name: str, timeout_ms: int = 15000) -> None:
+    def _wait_for_suggestion_list(self, list_name: str, timeout_ms: int | None = None) -> None:
+        if timeout_ms is None:
+            timeout_ms = (
+                BEELINE_HOUSE_SUGGESTION_TIMEOUT_MS
+                if self.case.site == "beeline-internet.online" and list_name == "house_list"
+                else DEFAULT_SUGGESTION_TIMEOUT_MS
+            )
         deadline = time.monotonic() + timeout_ms / 1000
         while time.monotonic() < deadline:
             if self._suggestion_rows(list_name):

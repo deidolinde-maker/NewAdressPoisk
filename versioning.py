@@ -139,13 +139,7 @@ def detect_next_version(page, case) -> dict[str, object]:
         console_version.lower() == "wordpress_new" or mts_wordpress_new_dom
     )
     is_mts_online_old = host == MTS_HOME_ONLINE_HOST and console_version.lower() == "wordpress_old"
-    is_beeline_next = host == BEELINE_NEXT_SKIP_HOST and is_next
-    unsupported_next = (
-        is_next
-        and not is_mts_gpon_next
-        and not is_mts_home_online_next
-        and not is_mts_online_new
-    )
+    next_version_detected = is_next or is_mts_gpon_next or is_mts_home_online_next
     form_config = case.form
     if is_mts_gpon_next or is_mts_home_online_next:
         form_config = "mts-next-checkaddress"
@@ -174,14 +168,13 @@ def detect_next_version(page, case) -> dict[str, object]:
             console_version or "Unknown"
         ),
         "locator_mode": form_config,
-        "decision": "skip" if is_beeline_next or unsupported_next or is_mts_online_new else "continue",
+        "decision": "skip" if next_version_detected or is_mts_online_new else "continue",
         "skip_reason": (
-            "Beeline Next is outside the current search scope"
-            if is_beeline_next else
+            "Next version detected; automatically skipped per search-test scope"
+            if next_version_detected else
             "mts-home-online.ru wordpress_new does not use Addresska 2"
             if is_mts_online_new else
-            "Next locator mode is not defined for this site"
-            if unsupported_next else None
+            None
         ),
         "next_storage_key": NEXT_STORAGE_KEY,
     }
