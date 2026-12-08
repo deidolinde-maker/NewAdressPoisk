@@ -33,6 +33,8 @@ pipeline {
                 dir("${env.TEST_PROJECT_DIR}") {
                     sh '''
                         mkdir -p "$PLAYWRIGHT_BROWSERS_PATH" "$PIP_CACHE_DIR" reports
+                        rm -rf allure-results
+                        rm -f reports/junit.xml
                         python3 -m venv .venv
                         .venv/bin/python -m pip install --disable-pip-version-check -r requirements.txt
                         .venv/bin/python -m playwright install chromium
@@ -47,7 +49,8 @@ pipeline {
                     withCredentials([string(credentialsId: 'browser_proxy_creds', variable: 'BROWSER_PROXY_CREDS')]) {
                         sh '''
                             .venv/bin/python -m pytest -c pytest.ini --confcutdir=. tests \
-                                -vv --junitxml=reports/junit.xml --alluredir=allure-results
+                                -vv --junitxml=reports/junit.xml --alluredir=allure-results \
+                                --clean-alluredir
                         '''
                     }
                 }

@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import time
+
 if __package__:
     from .models import AddressSearchCase, normalize_house, normalize_text, street_matches
 else:
@@ -26,10 +28,38 @@ class AddressSearchForm:
                 continue
         return None
 
+    @staticmethod
+    def _first_visible_editable(locator):
+        for index in range(locator.count()):
+            candidate = locator.nth(index)
+            try:
+                if not candidate.is_visible():
+                    continue
+                editable = candidate.evaluate(
+                    """el => {
+                        const tag = el.tagName.toLowerCase();
+                        return ['input', 'textarea', 'select'].includes(tag) || el.isContentEditable;
+                    }"""
+                )
+                if editable:
+                    return candidate
+            except Exception:
+                continue
+        return None
+
+    def _wait_for_editable(self, locator, timeout_ms: int = 10000) -> None:
+        deadline = time.monotonic() + timeout_ms / 1000
+        while time.monotonic() < deadline:
+            if self._first_visible_editable(locator) is not None:
+                return
+            self.page.wait_for_timeout(100)
+        raise AssertionError("Address form opened, but no visible editable street input appeared")
+
     def open(self) -> None:
         if self.page.url.rstrip("/") != self.case.url.rstrip("/"):
             self.page.goto(self.case.url, wait_until="domcontentloaded")
-        street = self._first_visible(self.page.locator(self.form_config["street"]))
+        street_locator = self.page.locator(self.form_config["street"])
+        street = self._first_visible_editable(street_locator)
         if street is not None:
             return
         trigger_selector = self.form_config.get("open")
@@ -39,7 +69,7 @@ class AddressSearchForm:
         if trigger is None:
             raise AssertionError(f"Address form opener is not visible: {trigger_selector}")
         trigger.click()
-        self.page.locator(self.form_config["street"]).first.wait_for(state="visible", timeout=10000)
+        self._wait_for_editable(street_locator)
         self._assert_form_container()
 
     def _assert_form_container(self) -> None:
@@ -54,11 +84,11 @@ class AddressSearchForm:
         selector = self.form_config[field]
         container_selector = self.form_config.get("container")
         container = self._first_visible(self.page.locator(container_selector)) if container_selector else None
-        element = self._first_visible(container.locator(selector)) if container is not None else None
+        element = self._first_visible_editable(container.locator(selector)) if container is not None else None
         if element is None:
-            element = self._first_visible(self.page.locator(selector))
+            element = self._first_visible_editable(self.page.locator(selector))
         if element is None:
-            raise AssertionError(f"Visible {field} input not found for {self.case.form}: {selector}")
+            raise AssertionError(f"Visible editable {field} input not found for {self.case.form}: {selector}")
         form = element.locator("xpath=ancestor::form[1]")
         if form.count():
             self.active_form = form

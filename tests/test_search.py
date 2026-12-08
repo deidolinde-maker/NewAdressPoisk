@@ -121,6 +121,11 @@ def test_addresska2_search(address_case, page, tmp_path):
                 name="addresska2-network-events",
                 attachment_type=allure.attachment_type.JSON,
             )
+            allure.attach(
+                json.dumps(network.observed_paths, ensure_ascii=False, indent=2),
+                name="addresska2-observed-paths",
+                attachment_type=allure.attachment_type.JSON,
+            )
         except ImportError:
             pass
 

@@ -37,8 +37,8 @@
     "connection": {
       "open": "#btnup.connection_address_button, .connection_address_button, #btnup",
       "open_from_cards": ".connection_address_card_button",
-      "street": ".connection_address_street, [name='AddresStreet'], #city[placeholder='Адрес'], #city",
-      "house": ".connection_address_house, [name='AddresHouse']",
+      "street": "input.connection_address_street, input[name='AddresStreet'], input#city[placeholder='Адрес'], input#city",
+      "house": "input.connection_address_house, input[name='AddresHouse']",
       "suggestions": {
         "street_list": "#street-list",
         "house_list": "#house-list",
