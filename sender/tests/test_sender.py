@@ -11,12 +11,14 @@ try:
     from addresska2_search.configuration import load_form_config
     from addresska2_search.network import AddressSearchNetwork
     from addresska2_search.page import AddressSearchForm
+    from addresska2_search.versioning import detect_next_version
 except ModuleNotFoundError as exc:
     if exc.name != "addresska2_search":
         raise
     from configuration import load_form_config
     from network import AddressSearchNetwork
     from page import AddressSearchForm
+    from versioning import detect_next_version
 from sender.flow import Addresska2Sender, load_sender_config
 
 
@@ -25,8 +27,6 @@ SENDER_CONFIG_PATH = Path(__file__).resolve().parents[1] / "config" / "sender.js
 
 @pytest.mark.e2e
 def test_addresska2_sender(address_case, page, tmp_path, addresska2_run_meta):
-    search_config = load_form_config(address_case.form)
-    sender_config = load_sender_config(SENDER_CONFIG_PATH)
     search_network = AddressSearchNetwork(page)
     sender = None
     try:
@@ -44,8 +44,25 @@ def test_addresska2_sender(address_case, page, tmp_path, addresska2_run_meta):
         allure.dynamic.parameter("house", address_case.house_query)
     except ImportError:
         pass
+
     search_network.start()
     try:
+        version = detect_next_version(page, address_case)
+        if version["decision"] == "skip":
+            pytest.skip(
+                f"[{address_case.site}] {version['skip_reason']}; "
+                "version evidence is attached"
+            )
+        locator_mode = str(version["locator_mode"])
+        search_config = load_form_config(locator_mode)
+        sender_config = load_sender_config(SENDER_CONFIG_PATH, form_mode=locator_mode)
+        try:
+            import allure
+
+            allure.dynamic.parameter("locator_mode", locator_mode)
+        except ImportError:
+            pass
+
         address_form = AddressSearchForm(page, address_case, search_config)
         selected_street, selected_house = address_form.search()
         selected_street_id = address_form.get_frontend_street_id()
@@ -60,6 +77,8 @@ def test_addresska2_sender(address_case, page, tmp_path, addresska2_run_meta):
         evidence = {
             "case_id": address_case.case_id,
             "site": address_case.site,
+            "site_version": version["detected_version"],
+            "locator_mode": locator_mode,
             "url": address_case.url,
             "selected_street": selected_street,
             "selected_house": selected_house,
@@ -80,6 +99,8 @@ def test_addresska2_sender(address_case, page, tmp_path, addresska2_run_meta):
             "build_number": addresska2_run_meta["build_number"],
             "case_id": address_case.case_id,
             "site": address_case.site,
+            "site_version": version["detected_version"],
+            "locator_mode": locator_mode,
             "start_url": address_case.url,
             # Flat fields follow the shape consumed by the existing Orders verifier.
             "domain": (urlsplit(address_case.url).hostname or "").lower(),

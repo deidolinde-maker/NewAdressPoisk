@@ -3,6 +3,24 @@
   "form": "checkaddress",
   "phone_selector": ".checkaddress_address_phone",
   "submit_selector": ".checkaddress_address_button_send",
+  "form_profiles": {
+    "checkaddress": {
+      "phone_selector": ".checkaddress_address_phone",
+      "submit_selector": ".checkaddress_address_button_send"
+    },
+    "connection": {
+      "phone_selector": ".connection_address_phone, [name='Phone']",
+      "submit_selector": ".connection_address_button_send, #submit.connection_address_button_send, #submit"
+    },
+    "mts-next-checkaddress": {
+      "phone_selector": "[data-testid='mts-address-phone-input']",
+      "submit_selector": "[data-testid='mts-address-submit']"
+    },
+    "mts-wordpress-new": {
+      "phone_selector": "input[type='tel'][name='Phone'], input[name='Phone']",
+      "submit_selector": "button[data-lead-submit], input[data-lead-submit], button[type='submit'][data-lead-submit], input[type='submit'][data-lead-submit]"
+    }
+  },
   "region_confirm_selectors": ["#yesButton"],
   "success_url_markers": [
     "/tilda/form1/submitted",

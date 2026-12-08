@@ -62,6 +62,8 @@ class AddressSearchForm:
         form = element.locator("xpath=ancestor::form[1]")
         if form.count():
             self.active_form = form
+        elif container is not None:
+            self.active_form = container
         return element
 
     def _within_active_form(self, selector: str):
@@ -79,7 +81,7 @@ class AddressSearchForm:
         house_input = self._input("house")
         value = house_input.evaluate(
             """el => {
-                const form = el.closest('form');
+                const form = el.closest('form') || el.closest("[data-form-placement='home-primary']");
                 if (!form) return null;
                 const selectedHouse = form.querySelector("input[name='IHouse']");
                 return selectedHouse?.value || null;
@@ -92,7 +94,7 @@ class AddressSearchForm:
         house_input = self._input("house")
         value = house_input.evaluate(
             """el => {
-                const form = el.closest('form');
+                const form = el.closest('form') || el.closest("[data-form-placement='home-primary']");
                 if (!form) return null;
                 const selectedStreet = form.querySelector("input[name='IStreet']");
                 return selectedStreet?.value || null;

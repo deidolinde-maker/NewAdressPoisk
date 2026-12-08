@@ -13,6 +13,7 @@
       }
     },
     "mts-next-checkaddress": {
+      "container": "[data-form-placement='home-primary'], main [data-form-placement='home-primary']",
       "open": "[data-testid='mts-footer-address-check'], [data-testid='mts-promo-cta'][data-cta-kind='button']",
       "street": "[data-testid='mts-address-street-input']",
       "house": "[data-testid='mts-address-house-input']",

@@ -175,10 +175,16 @@ class Addresska2Sender:
         }
 
 
-def load_sender_config(path: Path) -> dict[str, Any]:
+def load_sender_config(path: Path, form_mode: str | None = None) -> dict[str, Any]:
     payload = json.loads(path.read_text(encoding="utf-8"))
     required = {"phone", "phone_selector", "submit_selector", "success_url_markers", "success_cf7_status", "submit_timeout_ms"}
     missing = required - payload.keys()
     if missing:
         raise ValueError(f"sender.json missing required fields: {', '.join(sorted(missing))}")
+    if form_mode:
+        profiles = payload.get("form_profiles", {})
+        profile = profiles.get(form_mode) if isinstance(profiles, dict) else None
+        if not isinstance(profile, dict):
+            raise ValueError(f"sender.json has no form profile for locator mode {form_mode!r}")
+        payload.update(profile)
     return payload
