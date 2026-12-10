@@ -63,6 +63,8 @@ def format_message(
         lines.extend(f"• {name[:140]}" for name in failed_names[:12])
         if len(failed_names) > 12:
             lines.append(f"• …и ещё {len(failed_names) - 12}")
+    if failed:
+        lines.extend(["", "🔔 Требуется внимание: @Vlados_DudeQA_bot"])
     elif total == 0:
         lines.extend(["", "ℹ️ JUnit-отчёт не создан. Проверь этап установки и запуска."])
 
