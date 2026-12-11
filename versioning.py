@@ -188,6 +188,14 @@ def detect_next_version(page, case) -> dict[str, object]:
                     current_host = (urlsplit(page.url).hostname or "").lower().rstrip(".")
                     if current_host != host:
                         raise
+        except Exception as exc:
+            # Retry one transient empty response from the landing origin. Do
+            # not convert a persistent navigation failure into a version skip.
+            if "ERR_EMPTY_RESPONSE" not in str(exc) or probe_navigation_retried:
+                raise
+            probe_navigation_retried = True
+            page.wait_for_timeout(1000)
+            page.goto(probe_url, wait_until="domcontentloaded", timeout=20000)
         wait_ms = (
             BEELINE_NEXT_VERSION_WAIT_MS
             if host in {BEELINE_NEXT_SKIP_HOST, MTS_HOME_GPON_HOST}

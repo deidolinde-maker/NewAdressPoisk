@@ -11,6 +11,8 @@ else:
 
 DEFAULT_SUGGESTION_TIMEOUT_MS = 15_000
 BEELINE_HOUSE_SUGGESTION_TIMEOUT_MS = 30_000
+SLOW_STREET_SUGGESTION_TIMEOUT_MS = 30_000
+SLOW_STREET_SUGGESTION_SITES = {"beeline-internet.online", "mts-home-gpon.ru"}
 
 
 class AddressSearchForm:
@@ -145,6 +147,8 @@ class AddressSearchForm:
             timeout_ms = (
                 BEELINE_HOUSE_SUGGESTION_TIMEOUT_MS
                 if self.case.site == "beeline-internet.online" and list_name == "house_list"
+                else SLOW_STREET_SUGGESTION_TIMEOUT_MS
+                if self.case.site in SLOW_STREET_SUGGESTION_SITES and list_name == "street_list"
                 else DEFAULT_SUGGESTION_TIMEOUT_MS
             )
         deadline = time.monotonic() + timeout_ms / 1000
@@ -164,8 +168,16 @@ class AddressSearchForm:
             """el => {
                 const form = el.closest('form') || el.closest("[data-form-placement='home-primary']");
                 if (!form) return null;
-                const selectedHouse = form.querySelector("input[name='IHouse']");
-                return selectedHouse?.value || null;
+                for (const selector of [
+                    "input[name='house_id']",
+                    "input[name='address_id']",
+                    "input[name='IHouse']",
+                    "input#house",
+                ]) {
+                    const selectedHouse = form.querySelector(selector);
+                    if (selectedHouse?.value) return selectedHouse.value;
+                }
+                return null;
             }"""
         )
         return str(value) if value else None
@@ -177,8 +189,15 @@ class AddressSearchForm:
             """el => {
                 const form = el.closest('form') || el.closest("[data-form-placement='home-primary']");
                 if (!form) return null;
-                const selectedStreet = form.querySelector("input[name='IStreet']");
-                return selectedStreet?.value || null;
+                for (const selector of [
+                    "input[name='IStreet']",
+                    "input[name='street_id']",
+                    "input#id_street",
+                ]) {
+                    const selectedStreet = form.querySelector(selector);
+                    if (selectedStreet?.value) return selectedStreet.value;
+                }
+                return null;
             }"""
         )
         return str(value) if value else None

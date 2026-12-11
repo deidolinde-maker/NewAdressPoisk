@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import re
 import time
 from datetime import datetime, timezone
 from pathlib import Path
@@ -51,12 +52,62 @@ class Addresska2Sender:
         return bool(current_host and request_host == current_host)
 
     def _on_response(self, response) -> None:
+        request = response.request
         url = response.url.lower()
-        if "/wp-json/contact-form-7/" not in url or "/feedback" not in url:
-            return
-        record: dict[str, Any] = {"url": response.url, "status_code": response.status}
-        self.feedback.append(record)
-        self._feedback_responses.append((record, response))
+        if request.method == "POST" and self._is_current_site_request(response.url):
+            matching_request = None
+            for recorded_request in reversed(self.requests):
+                if recorded_request["url"] == response.url and "response_status" not in recorded_request:
+                    matching_request = recorded_request
+                    recorded_request["response_status"] = response.status
+                    recorded_request["response_content_type"] = response.headers.get("content-type", "")
+                    break
+
+            try:
+                raw_response_body = response.body()
+            except Exception:
+                raw_response_body = b""
+            if matching_request is not None:
+                matching_request["response_body_length"] = len(raw_response_body)
+                if raw_response_body and len(raw_response_body) <= 1_000:
+                    preview = raw_response_body.decode("utf-8", errors="replace")
+                    preview = re.sub(r"\d{7,}", "[number]", preview)
+                    preview = re.sub(r"[\w.+-]+@[\w.-]+\.[A-Za-z]{2,}", "[email]", preview)
+                    preview = re.sub(r"<[^>]+>", " ", preview)
+                    preview = " ".join(preview.split())
+                    matching_request["response_body_preview"] = preview[:200]
+
+            is_cf7_feedback = "/wp-json/contact-form-7/" in url and "/feedback" in url
+            record: dict[str, Any] = {"url": response.url, "status_code": response.status}
+            try:
+                body = response.json()
+            except Exception:
+                try:
+                    response_text = raw_response_body.decode("utf-8", errors="replace").strip()
+                    # Some WordPress admin-ajax handlers prepend a PHP debug
+                    # notice before the JSON object (`int(1) -->{...}`).
+                    if "-->" in response_text:
+                        response_text = response_text.rsplit("-->", 1)[1].strip()
+                    body = json.loads(response_text)
+                except (UnicodeDecodeError, json.JSONDecodeError, TypeError):
+                    body = None
+            if isinstance(body, dict):
+                if matching_request is not None:
+                    matching_request["response_json_keys"] = sorted(str(key) for key in body.keys())[:20]
+                    if isinstance(body.get("success"), bool):
+                        matching_request["response_json_success"] = body["success"]
+                status = body.get("status")
+                if not status and isinstance(body.get("data"), dict):
+                    status = body["data"].get("status")
+                if isinstance(status, str):
+                    record["body"] = {"status": status}
+                    if matching_request is not None:
+                        matching_request["response_json_status"] = status
+
+            if is_cf7_feedback or record.get("body", {}).get("status") == self.config["success_cf7_status"]:
+                self.feedback.append(record)
+                if is_cf7_feedback and "body" not in record:
+                    self._feedback_responses.append((record, response))
 
     def _refresh_feedback_bodies(self) -> None:
         for record, response in self._feedback_responses:
@@ -89,12 +140,32 @@ class Addresska2Sender:
             return self.address_form.active_form
         raise AssertionError("Could not locate the active address form after street and house selection")
 
+    @staticmethod
+    def _first_visible(locator, *, enabled: bool = False):
+        for index in range(locator.count()):
+            candidate = locator.nth(index)
+            try:
+                if not candidate.is_visible():
+                    continue
+                if enabled and not candidate.is_enabled():
+                    continue
+                return candidate
+            except Exception:
+                continue
+        return None
+
     def _fill_phone(self) -> None:
         self._confirm_expected_region()
         form = self._active_form()
-        phone = form.locator(self.config["phone_selector"]).first
-        if phone.count() == 0 or not phone.is_visible():
-            raise AssertionError(f"Phone field is not visible: {self.config['phone_selector']}")
+        phone_selector = self.config["phone_selector"]
+        phone = self._first_visible(form.locator(phone_selector))
+        if phone is None:
+            phone = self._first_visible(form.locator("input[type='tel'], input[name='Phone']"))
+        if phone is None:
+            raise AssertionError(
+                f"Phone field is not visible in the active form: {phone_selector}; "
+                "fallback=input[type='tel'], input[name='Phone']"
+            )
         expected_digits = self._digits(self.config["phone"])
         if len(expected_digits) != 10 or not expected_digits.startswith("9"):
             raise AssertionError("Configured test phone must contain exactly 10 digits and start with 9")
@@ -131,26 +202,45 @@ class Addresska2Sender:
             print("[sender] MTS test phone entered (10 subscriber digits; +7 country code handled by mask)")
             return
 
-        # Preserve the original input behavior for non-MTS masks. Their fields
-        # may include a country prefix that should remain part of the value.
+        # Clear a mask's initial caret/prefix state before typing. Some classic
+        # WordPress masks otherwise turn the first subscriber digit into a
+        # second country-code digit (for example, 77... instead of +7 9...).
         phone.click(force=True)
+        phone.fill("")
         phone.press_sequentially(self.config["phone"], delay=50)
         actual_digits = self._digits(phone.input_value())
-        if not actual_digits.endswith(expected_digits):
+        if (
+            actual_digits.startswith("7")
+            and len(actual_digits) - 1 < len(expected_digits)
+            and actual_digits[1:] == expected_digits[: len(actual_digits) - 1]
+        ):
+            # Some non-MTS masks restore their +7 prefix after fill("") and
+            # consume the first subscriber keystroke as part of that prefix.
+            # Complete only when the entered digits are an exact prefix of the
+            # configured test number, never by blindly appending a digit.
+            missing_digits = expected_digits[len(actual_digits) - 1 :]
+            phone.press("End")
+            phone.press_sequentially(missing_digits, delay=50)
+            actual_digits = self._digits(phone.input_value())
+        accepted_number = (
+            actual_digits == expected_digits
+            or (actual_digits.startswith("7") and actual_digits[1:] == expected_digits)
+        )
+        if not accepted_number:
             raise AssertionError(
-                "Phone input mismatch: expected last digits "
-                f"{expected_digits[-4:]}, actual length {len(actual_digits)}, "
-                f"actual prefix {actual_digits[:3]}, actual last 10 {actual_digits[-10:]}"
+                "Phone input mismatch: expected 10 subscriber digits, optionally preceded by country code 7; "
+                f"actual length {len(actual_digits)}, prefix {actual_digits[:3]}, last 10 {actual_digits[-10:]}"
             )
         print(f"[sender] Test phone entered ({len(actual_digits)} digits)")
 
     def _confirm_expected_region(self) -> None:
         selectors = self.config.get("region_confirm_selectors", [])
-        if not selectors:
-            return
         page_locator = getattr(self.page, "locator", None)
         if page_locator is None:
             return
+        # Beeline shows this overlay a short time after page load; the old
+        # address tests wait for it before trying the address form.
+        self.page.wait_for_timeout(600)
         for selector in selectors:
             buttons = page_locator(selector)
             for index in range(buttons.count()):
@@ -158,15 +248,28 @@ class Addresska2Sender:
                 try:
                     if not button.is_visible():
                         continue
-                    label = " ".join((button.inner_text() or "").split()).lower()
-                    if label not in {"да", "yes"}:
-                        continue
-                    button.click()
+                    button.click(force=True)
                     self.page.wait_for_timeout(200)
-                    print("[sender] Confirmed the visible Moscow region prompt")
+                    print(f"[sender] Dismissed the visible region prompt via {selector}")
                     return
                 except Exception:
                     continue
+
+        # Some Beeline variants expose a close control instead of #yesButton.
+        close_buttons = page_locator(
+            ".popup-select-region__content-wrapper .popup__close"
+        )
+        for index in range(close_buttons.count()):
+            close_button = close_buttons.nth(index)
+            try:
+                if not close_button.is_visible():
+                    continue
+                close_button.click(force=True)
+                self.page.wait_for_timeout(400)
+                print("[sender] Dismissed the visible region prompt via popup close control")
+                return
+            except Exception:
+                continue
 
     def _success_reason(self) -> str | None:
         self._refresh_feedback_bodies()
@@ -182,12 +285,65 @@ class Addresska2Sender:
                 return f"cf7_status:{status}"
         return None
 
+    def _submission_diagnostics(self) -> str:
+        requests = []
+        for request in self.requests:
+            path = urlsplit(request["url"]).path or "/"
+            status = request.get("response_status", "no response")
+            body_summary = ""
+            if "response_json_status" in request:
+                body_summary += f", json_status={request['response_json_status']}"
+            if "response_json_success" in request:
+                body_summary += f", json_success={request['response_json_success']}"
+            if "response_json_keys" in request:
+                body_summary += f", json_keys={request['response_json_keys']}"
+            if "response_body_preview" in request:
+                body_summary += f", body={request['response_body_preview']!r}"
+            elif "response_body_length" in request:
+                body_summary += f", body_length={request['response_body_length']}"
+            requests.append(f"{path} [{status}{body_summary}]")
+
+        messages = []
+        form = self._active_form()
+        for selector in (
+            ".wpcf7-response-output",
+            ".wpcf7-not-valid-tip",
+            "[role='alert']",
+            ".error-message",
+            ".form-error",
+            ".form-success",
+        ):
+            locator = form.locator(selector)
+            for index in range(locator.count()):
+                item = locator.nth(index)
+                try:
+                    if not item.is_visible():
+                        continue
+                    text = " ".join((item.inner_text() or "").split())
+                    if text and text not in messages:
+                        messages.append(text[:180])
+                except Exception:
+                    continue
+        return f"first_party_posts={requests or 'none'}, visible_feedback={messages or 'none'}"
+
     def submit(self) -> dict[str, Any]:
         self._fill_phone()
         form = self._active_form()
-        submit = form.locator(self.config["submit_selector"]).first
-        if submit.count() == 0 or not submit.is_visible() or not submit.is_enabled():
-            raise AssertionError(f"Submit button is not available: {self.config['submit_selector']}")
+        submit_selector = self.config["submit_selector"]
+        submit = self._first_visible(form.locator(submit_selector), enabled=True)
+        if submit is None:
+            # The active form is identified from the selected address inputs;
+            # several WordPress skins use a valid submit control but a different
+            # CSS class from the configured profile. Stay scoped to that form.
+            submit = self._first_visible(
+                form.locator("button[type='submit'], input[type='submit'], button:not([type])"),
+                enabled=True,
+            )
+        if submit is None:
+            raise AssertionError(
+                f"Submit button is not available in the active form: {submit_selector}; "
+                "fallback=button[type='submit'], input[type='submit'], button:not([type])"
+            )
 
         before_requests = len(self.requests)
         submit.scroll_into_view_if_needed()
@@ -202,7 +358,8 @@ class Addresska2Sender:
         if success_reason is None:
             raise AssertionError(
                 f"Submission was not confirmed within {self.config['submit_timeout_ms']} ms; "
-                f"current_url={self.page.url!r}, feedback={self.feedback!r}"
+                f"current_url={self.page.url!r}, feedback={self.feedback!r}; "
+                f"{self._submission_diagnostics()}"
             )
         print(f"[sender] Submission confirmed: {success_reason}")
         if len(self.requests) == before_requests and not self.feedback:
