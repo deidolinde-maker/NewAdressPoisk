@@ -12,11 +12,31 @@
       "phone_selector": ".connection_address_phone, [name='Phone']",
       "submit_selector": ".connection_address_button_send, #submit.connection_address_button_send, #submit, input[type='submit'].popup_checkaddress_address_button_send"
     },
+    "profit": {
+      "phone_selector": ".profit_address_phone",
+      "submit_selector": ".profit_address_button_send"
+    },
+    "express-connection": {
+      "phone_selector": ".express-connection_address_phone",
+      "submit_selector": ".express-connection_address_button_send"
+    },
+    "undecided": {
+      "phone_selector": ".undecided_address_phone, .checkaddress_address_phone",
+      "submit_selector": ".undecided_address_button_send, .checkaddress_address_button_send"
+    },
+    "moving": {
+      "phone_selector": ".moving_address_phone",
+      "submit_selector": ".moving_address_button_send"
+    },
     "mts-next-checkaddress": {
       "phone_selector": "[data-testid='mts-address-phone-input']",
       "submit_selector": "[data-testid='mts-address-submit']"
     },
     "mts-wordpress-new": {
+      "phone_selector": "input[type='tel'][name='Phone'], input[name='Phone']",
+      "submit_selector": "button[data-lead-submit], input[data-lead-submit], button[type='submit'][data-lead-submit], input[type='submit'][data-lead-submit]"
+    },
+    "wordpress-new": {
       "phone_selector": "input[type='tel'][name='Phone'], input[name='Phone']",
       "submit_selector": "button[data-lead-submit], input[data-lead-submit], button[type='submit'][data-lead-submit], input[type='submit'][data-lead-submit]"
     }

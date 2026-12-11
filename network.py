@@ -17,6 +17,7 @@ HOUSES_SUFFIX = "/cf7proxy/v1/houses"
 ADMIN_AJAX_SUFFIX = "/wp-admin/admin-ajax.php"
 AJAX_STREETS_ACTION = "cf7_proxy_streets"
 AJAX_HOUSES_ACTION = "cf7_proxy_houses"
+WP_ADDRESS_API_PREFIX = "/wp-json/landings-address/v1/"
 
 
 @dataclass
@@ -77,6 +78,12 @@ class AddressSearchNetwork:
         elif path.endswith(ADMIN_AJAX_SUFFIX) and action == AJAX_HOUSES_ACTION:
             kind = "houses"
             endpoint_variant = "admin_ajax"
+        elif path.endswith(f"{WP_ADDRESS_API_PREFIX}streets"):
+            kind = "streets"
+            endpoint_variant = "landings_wp_rest"
+        elif path.endswith(f"{WP_ADDRESS_API_PREFIX}houses"):
+            kind = "houses"
+            endpoint_variant = "landings_wp_rest"
         else:
             return
         self.requests.append(
@@ -109,7 +116,9 @@ class AddressSearchNetwork:
     @staticmethod
     def _locality_matches(record: dict[str, Any], case: AddressSearchCase) -> bool:
         expected = normalize_text(case.expected_locality_name)
-        actual = normalize_text(record.get("locality_name"))
+        actual = normalize_text(
+            record.get("locality_name") or record.get("locality") or record.get("subtitle")
+        )
         if actual:
             return expected in actual
         return case.expected_region_id is not None and str(record.get("region_id")) == str(case.expected_region_id)
@@ -142,6 +151,9 @@ class AddressSearchNetwork:
             assert AddressSearchNetwork._query_value(event, "action") == ajax_action, (
                 f"Unexpected AJAX action for {kind}: {event.url}"
             )
+        elif event.endpoint_variant == "landings_wp_rest":
+            expected_path = f"{WP_ADDRESS_API_PREFIX}{kind}"
+            assert event.path.endswith(expected_path), f"Unexpected WordPress Addresska 2 endpoint: {event.path}"
         else:
             raise AssertionError(f"Unsupported Addresska 2 {kind} endpoint variant: {event.endpoint_variant}")
 
@@ -218,13 +230,17 @@ class AddressSearchNetwork:
         self._assert_endpoint_variant(event, "streets")
         assert event.status == 200, f"Street endpoint returned HTTP {event.status}: {event.url}"
         records = self.records(event.response_json())
-        street_fields = {"street_id", "region_id", "full"}
-        if case.expected_region_id is None:
-            street_fields.update({
-                "locality", "locality_name", "locality_type", "locality_id", "area", "area_type",
-            })
+        if event.endpoint_variant == "landings_wp_rest":
+            # New WP Addresska endpoint exposes the selected locality as `subtitle`.
+            street_fields = {"id", "street_id", "region_id", "full", "subtitle"}
         else:
-            street_fields.update({"region_type", "region_url"})
+            street_fields = {"street_id", "region_id", "full"}
+            if case.expected_region_id is None:
+                street_fields.update({
+                    "locality", "locality_name", "locality_type", "locality_id", "area", "area_type",
+                })
+            else:
+                street_fields.update({"region_type", "region_url"})
         matches = [
             record for record in records
             if street_matches(case.expected_street, record.get("full"))
@@ -240,7 +256,7 @@ class AddressSearchNetwork:
         assert not missing_fields, f"Street response does not match Addresska 2 payload; missing fields: {sorted(missing_fields)}"
         assert str(street.get("street_id", "")).isdigit(), "Addresska 2 street_id must be present in street payload"
         assert str(street.get("region_id", "")).isdigit(), "Addresska 2 region_id must be present in street payload"
-        if case.expected_region_id is None:
+        if case.expected_region_id is None and event.endpoint_variant != "landings_wp_rest":
             assert str(street.get("locality_id", "")).isdigit(), "Addresska 2 locality_id must be numeric for a locality-level street"
         return event, street
 
@@ -253,25 +269,42 @@ class AddressSearchNetwork:
             f"Addresska 2 houses request must carry street_id: {event.url}"
         )
         records = self.records(event.response_json())
-        house_fields = {"id", "region_id", "street_id", "house", "block", "full", "url", "street_name", "street_type"}
-        if case.expected_region_id is None:
-            house_fields.update({"locality_name", "locality_id"})
+        if event.endpoint_variant == "landings_wp_rest":
+            house_fields = {"id", "house_id", "street_id", "house", "full"}
+        else:
+            house_fields = {"id", "region_id", "street_id", "house", "block", "full", "url", "street_name", "street_type"}
+            if case.expected_region_id is None:
+                house_fields.update({"locality_name", "locality_id"})
         matches = [
             record for record in records
             if normalize_house(record.get("full", record.get("house"))) == normalize_house(case.expected_house)
-            and self._locality_matches(record, case)
+            and (
+                str(record.get("street_id")) == requested_street_id
+                if event.endpoint_variant == "landings_wp_rest"
+                else self._locality_matches(record, case)
+            )
         ]
         assert len(matches) == 1, (
             f"Expected one V2 house record matching house={case.expected_house!r}, "
             f"locality={case.expected_locality_name!r}; found {len(matches)} in {event.url}"
         )
         house = matches[0]
-        self._assert_expected_region(house, case, "House")
+        if event.endpoint_variant == "landings_wp_rest":
+            assert str(house.get("street_id")) == requested_street_id, (
+                "WordPress Addresska house record does not belong to requested street_id"
+            )
+        if event.endpoint_variant != "landings_wp_rest":
+            self._assert_expected_region(house, case, "House")
         missing_fields = house_fields - house.keys()
         assert not missing_fields, f"House response does not match Addresska 2 payload; missing fields: {sorted(missing_fields)}"
-        for field in ("id", "region_id", "street_id"):
+        numeric_fields = (
+            ("id", "street_id")
+            if event.endpoint_variant == "landings_wp_rest"
+            else ("id", "region_id", "street_id")
+        )
+        for field in numeric_fields:
             assert str(house.get(field, "")).isdigit(), f"Addresska 2 {field} must be present in house payload"
-        if case.expected_region_id is None:
+        if case.expected_region_id is None and event.endpoint_variant != "landings_wp_rest":
             assert str(house.get("locality_id", "")).isdigit(), "Addresska 2 locality_id must be numeric for a locality-level house"
         elif house.get("locality_id") not in (None, ""):
             assert str(house["locality_id"]).isdigit(), "Addresska 2 locality_id must be numeric when present"

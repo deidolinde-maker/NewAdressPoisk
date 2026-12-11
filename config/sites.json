@@ -20,6 +20,76 @@
       "base_url": "https://mts-home-gpon.ru/",
       "priority": 4
     },
+    "mega-premium.ru": {
+      "enabled": true,
+      "base_url": "https://mega-premium.ru/",
+      "priority": 5
+    },
+    "beeline-ru.online": {
+      "enabled": true,
+      "base_url": "https://beeline-ru.online/",
+      "priority": 6
+    },
+    "dom-provider.online": {
+      "enabled": true,
+      "base_url": "https://dom-provider.online/",
+      "priority": 7
+    },
+    "ttk-internet.ru": {
+      "enabled": true,
+      "base_url": "https://ttk-internet.ru/",
+      "priority": 8
+    },
+    "online-beeline.ru": {
+      "enabled": true,
+      "base_url": "https://online-beeline.ru/",
+      "priority": 9
+    },
+    "ttk-ru.online": {
+      "enabled": true,
+      "base_url": "https://ttk-ru.online/",
+      "priority": 10
+    },
+    "beeline-ru.pro": {
+      "enabled": true,
+      "base_url": "https://beeline-ru.pro/",
+      "priority": 11
+    },
+    "providerdom.ru": {
+      "enabled": true,
+      "base_url": "https://providerdom.ru/",
+      "priority": 12
+    },
+    "t2-ru.online": {
+      "enabled": true,
+      "base_url": "https://t2-ru.online/",
+      "priority": 13
+    },
+    "mega-home-internet.ru": {
+      "enabled": true,
+      "base_url": "https://mega-home-internet.ru/",
+      "priority": 14
+    },
+    "mts-internet.online": {
+      "enabled": true,
+      "base_url": "https://mts-internet.online/",
+      "priority": 16
+    },
+    "beeline-home-online.ru": {
+      "enabled": true,
+      "base_url": "https://beeline-home-online.ru/",
+      "priority": 23
+    },
+    "mts-dom-internet.ru": {
+      "enabled": true,
+      "base_url": "https://mts-dom-internet.ru/",
+      "priority": 24
+    },
+    "rt-home.online": {
+      "enabled": true,
+      "base_url": "https://rt-home.online/",
+      "priority": 25
+    },
     "rtk-home-internet.ru": {
       "enabled": true,
       "base_url": "https://rtk-home-internet.ru/",

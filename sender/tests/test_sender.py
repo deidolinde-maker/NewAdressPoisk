@@ -105,7 +105,7 @@ def test_addresska2_sender(address_case, page, tmp_path, addresska2_run_meta):
             # Flat fields follow the shape consumed by the existing Orders verifier.
             "domain": (urlsplit(address_case.url).hostname or "").lower(),
             "base_url": address_case.url,
-            "form_type": address_case.form,
+            "form_type": locator_mode,
             "submit_success": True,
             "submit_time": submission["submit_started_at"],
             "phone": submission["phone"],

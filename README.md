@@ -4,7 +4,13 @@ This package is intentionally independent from the repository's existing A/B sea
 
 ## First delivery
 
-The search test checks only the Addresska 2 street/house UI flow and its HTTP requests/responses. Sender and verifier are separate test modules and execution stages; the search test does not fill a phone or submit a lead. Tariff and TS checks remain a later stage.
+The search test checks only the Addresska 2 street/house UI flow and its HTTP requests/responses. Sender and verifier are separate test modules and execution stages; the search test does not fill a phone or submit a lead. The separate TS provider verifier reads house IDs from the sender handoff; tariff checks remain a later stage. All 25 domains in the LANDINGI-965 table are enabled in `config/sites.json`; every domain has two Moscow address cases in `config/search_cases.json`. The 14 remaining domains were added at their BZ priorities (5–14, 16, 23–25). The same fixtures parameterize both the separate search and sender suites.
+
+The search test uses version handling from Big landing test 2: every detected Next version is skipped automatically. A WordPress-new version uses the `data-address-form` locators; the known `mts-home-online.ru` WordPress-new variant remains skipped because it does not use Addresska 2. For other non-Next pages, the locator profile is resolved from visible address fields or a visible form opener using the configured Big landing profiles. Version and locator evidence are attached to Allure. Each non-skipped case checks the V2 endpoint and payload; the endpoint recorder supports both CF7 REST and `admin-ajax.php` transports.
+
+## TS provider verifier
+
+`verifier/addresska2_provider_verifier.ts` is a separate TypeScript test for the 101internet TS page. It reads the newest sender run from `ADDRESSKA2_VERIFIER_HANDOFF_DIR` (or the shared Jenkins default), validates the successful V2 handoffs, extracts and deduplicates their `frontend_house_id` values, and compares each home's provider IDs between the page and production `myfias.provider_address_v2`. Set `ADDRESSKA2_VERIFIER_RUN_ID` to pin a specific sender run. The test does not use a hard-coded house ID and does not check tariffs yet. The sender and verifier Jenkins jobs need access to the same shared handoff directory. For `region_id=77`, frontend provider ID `5` (МТС) is recorded as a known Moscow exception when it is present on the page but absent from `provider_address_v2`; all other extra provider IDs still fail the comparison.
 
 The browser form and locator map is copied as plain configuration from the local Big landing test 2 source (`scenarios/rtk.py`), then independently configured here. No code from that test package is imported.
 
@@ -38,9 +44,9 @@ Add confirmed, internally consistent V2 cases to `config/search_cases.json`. Eac
 }
 ```
 
-Two confirmed cases are configured for each requested landing: `Ленина, 1` in Кокошкино and `Рязанский проспект, 83/2 к2` in Moscow, for `rtk-home-internet.ru`, `internet-mts-home.online`, `akado-ru.online`, `rtk-internet.online`, `beeline-home.online`, `beelline-internet.ru`, and `rt-internet.online`. The second address comes from the supplied TASKDEV-3428 CSV and covers a compound house number. Fixture IDs are not used as expected values or matched. The test checks the selected street/house, locality or the city-level region markers when the API omits locality fields, V2 payload fields, and that the house request carries a numeric `street_id`. If the active form exposes its selected `IHouse` value, the test records it for the later verifier stage without asserting it.
+Two cases are configured for each of the 25 domains: `Ленина, 1` in Кокошкино and `Рязанский проспект, 83/2 к2` in Moscow. The second address comes from the supplied TASKDEV-3428 CSV and covers a compound house number. Fixture IDs are not used as expected values or matched. The test checks the selected street/house, locality or the city-level region markers when the API omits locality fields, V2 payload fields, and that the house request carries a numeric `street_id`. If the active form exposes its selected `IHouse` value, the test records it for the later verifier stage without asserting it.
 
-For the Moscow city-level address, the V2 street payload omits `locality`, `locality_name`, and `locality_type`; its locality is represented by `region_id=77`, `region_type=г`, and `region_url=moskva`. The house payload omits locality fields and retains `region_id=77`. The test checks these markers for that fixture. `internet-mts-home.online` currently uses the `admin-ajax.php` variant; the other observed sites use the CF7 REST variant. Both endpoint variants keep their exact action/path, query, response status, and V2 payload assertions strict.
+For the Moscow city-level address, the V2 street payload omits `locality`, `locality_name`, and `locality_type`; its locality is represented by `region_id=77`, `region_type=г`, and `region_url=moskva`. The house payload omits locality fields and retains `region_id=77`. The test checks these markers for that fixture. Both supported endpoint variants keep their exact action/path, query, response status, and V2 payload assertions strict.
 
 ## Isolated local run
 

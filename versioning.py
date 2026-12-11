@@ -2,15 +2,81 @@ from __future__ import annotations
 
 import json
 import re
+from pathlib import Path
 from urllib.parse import urlsplit, urlunsplit
+
+try:
+    from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
+except ImportError:
+    PlaywrightTimeoutError = TimeoutError
 
 
 NEXT_STORAGE_KEY = "landing-yandex-events:v1"
-NEXT_VERSION_WAIT_MS = 1500
+NEXT_VERSION_WAIT_MS = 5000
+BEELINE_NEXT_VERSION_WAIT_MS = 12000
 BEELINE_NEXT_SKIP_HOST = "beeline-internet.online"
 MTS_HOME_ONLINE_HOST = "mts-home-online.ru"
 MTS_HOME_ONLINE_NEXT_HOST = "mts-home.online"
 MTS_HOME_GPON_HOST = "mts-home-gpon.ru"
+MTS_SITE_HOSTS = {
+    MTS_HOME_ONLINE_HOST,
+    MTS_HOME_ONLINE_NEXT_HOST,
+    MTS_HOME_GPON_HOST,
+    "internet-mts-home.online",
+    "mts-internet.online",
+    "mts-dom-internet.ru",
+}
+FORM_MODE_CANDIDATES = (
+    "checkaddress",
+    "connection",
+    "profit",
+    "express-connection",
+    "undecided",
+    "moving",
+    "mts-wordpress-new",
+    "wordpress-new",
+)
+
+
+def _visible_selector(page, selector: str | None) -> bool:
+    if not selector:
+        return False
+    try:
+        locator = page.locator(selector)
+        for index in range(locator.count()):
+            try:
+                if locator.nth(index).is_visible():
+                    return True
+            except Exception:
+                continue
+    except Exception:
+        return False
+    return False
+
+
+def _resolve_locator_mode(page, preferred_mode: str) -> tuple[str, str]:
+    """Resolve the configured Big landing form profile from visible page controls."""
+    try:
+        config_path = Path(__file__).resolve().parent / "config" / "forms.json"
+        forms = json.loads(config_path.read_text(encoding="utf-8")).get("forms", {})
+    except (OSError, json.JSONDecodeError, AttributeError):
+        return preferred_mode, "form config unavailable; using case profile"
+
+    candidates = list(dict.fromkeys((preferred_mode, *FORM_MODE_CANDIDATES)))
+    for mode in candidates:
+        form = forms.get(mode)
+        if not isinstance(form, dict):
+            continue
+        if _visible_selector(page, form.get("street")):
+            return mode, "visible street input"
+
+    for mode in candidates:
+        form = forms.get(mode)
+        if not isinstance(form, dict):
+            continue
+        if _visible_selector(page, form.get("open")):
+            return mode, "visible form opener"
+    return preferred_mode, "no known visible input/opener; using case profile"
 
 
 def _version_probe_url(url: str) -> str:
@@ -31,6 +97,9 @@ def detect_next_version(page, case) -> dict[str, object]:
     """Mirror the site-version branches used by Big landing test 2."""
     host = (urlsplit(case.url).hostname or "").lower().rstrip(".")
     console_versions: list[str] = []
+    next_framework_paths: list[str] = []
+    probe_navigation_timed_out = False
+    probe_navigation_retried = False
 
     def capture_site_version(message) -> None:
         try:
@@ -76,10 +145,55 @@ def detect_next_version(page, case) -> dict[str, object]:
         except Exception:
             pass
 
+    def capture_next_framework_request(request) -> None:
+        try:
+            path = urlsplit(request.url).path
+        except Exception:
+            return
+        if path.startswith("/_next/static/") and path not in next_framework_paths:
+            next_framework_paths.append(path)
+
+    def collect_loaded_next_framework_paths() -> None:
+        try:
+            paths = page.evaluate(
+                """() => performance.getEntriesByType('resource')
+                    .map(({name}) => name)
+                    .concat([...document.scripts].map(script => script.src))
+                    .map(name => {
+                        try { return new URL(name, location.href).pathname; }
+                        catch (_) { return ''; }
+                    })
+                    .filter(path => path.startsWith('/_next/static/'))"""
+            )
+        except Exception:
+            return
+        for path in paths:
+            if path not in next_framework_paths:
+                next_framework_paths.append(path)
+
     page.on("console", capture_site_version)
+    page.on("request", capture_next_framework_request)
     try:
-        page.goto(_version_probe_url(case.url), wait_until="domcontentloaded")
-        for _ in range(5):
+        probe_url = _version_probe_url(case.url)
+        try:
+            page.goto(probe_url, wait_until="domcontentloaded", timeout=20000)
+        except PlaywrightTimeoutError:
+            probe_navigation_timed_out = True
+            current_host = (urlsplit(page.url).hostname or "").lower().rstrip(".")
+            if current_host != host:
+                probe_navigation_retried = True
+                try:
+                    page.goto(probe_url, wait_until="commit", timeout=15000)
+                except PlaywrightTimeoutError:
+                    current_host = (urlsplit(page.url).hostname or "").lower().rstrip(".")
+                    if current_host != host:
+                        raise
+        wait_ms = (
+            BEELINE_NEXT_VERSION_WAIT_MS
+            if host in {BEELINE_NEXT_SKIP_HOST, MTS_HOME_GPON_HOST}
+            else NEXT_VERSION_WAIT_MS
+        )
+        for _ in range(wait_ms // 250):
             try:
                 storage_marker = bool(page.evaluate(
                     "key => window.localStorage.getItem(key) !== null",
@@ -87,6 +201,7 @@ def detect_next_version(page, case) -> dict[str, object]:
                 ))
             except Exception:
                 storage_marker = False
+            collect_loaded_next_framework_paths()
             if host in {MTS_HOME_GPON_HOST, MTS_HOME_ONLINE_NEXT_HOST}:
                 try:
                     mts_next_dom = page.locator(
@@ -98,11 +213,12 @@ def detect_next_version(page, case) -> dict[str, object]:
                     mts_next_dom = False
             else:
                 mts_next_dom = False
-            if storage_marker or console_versions or mts_next_dom:
+            if storage_marker or console_versions or mts_next_dom or next_framework_paths:
                 break
-            page.wait_for_timeout(NEXT_VERSION_WAIT_MS // 5)
+            page.wait_for_timeout(250)
     finally:
         page.remove_listener("console", capture_site_version)
+        page.remove_listener("request", capture_next_framework_request)
 
     console_version = console_versions[-1] if console_versions else ""
     mts_home_online_wordpress_dom = False
@@ -117,17 +233,24 @@ def detect_next_version(page, case) -> dict[str, object]:
         except Exception:
             mts_home_online_wordpress_dom = False
 
+    wordpress_new_dom = False
+    try:
+        wordpress_new_dom = page.locator(
+            "form[data-address-form], input[data-street-input], input[data-house-input]"
+        ).count() > 0
+    except Exception:
+        wordpress_new_dom = False
+
     if host == MTS_HOME_ONLINE_HOST:
         try:
-            mts_wordpress_new_dom = page.locator(
-                "form[data-address-form], input[data-street-input], input[data-house-input]"
-            ).count() > 0
+            mts_wordpress_new_dom = wordpress_new_dom
         except Exception:
             mts_wordpress_new_dom = False
     else:
         mts_wordpress_new_dom = False
 
-    is_next = console_version.lower() == "next" or storage_marker
+    next_framework_marker_present = bool(next_framework_paths)
+    is_next = console_version.lower() == "next" or storage_marker or next_framework_marker_present
     is_mts_gpon_next = host == MTS_HOME_GPON_HOST and (is_next or mts_next_dom)
     is_mts_home_online_next = host == MTS_HOME_ONLINE_NEXT_HOST and (is_next or mts_next_dom)
     is_mts_home_online_wordpress = (
@@ -136,7 +259,7 @@ def detect_next_version(page, case) -> dict[str, object]:
         and not is_mts_home_online_next
     )
     is_mts_online_new = host == MTS_HOME_ONLINE_HOST and (
-        console_version.lower() == "wordpress_new" or mts_wordpress_new_dom
+        console_version.lower() == "wordpress_new" or wordpress_new_dom
     )
     is_mts_online_old = host == MTS_HOME_ONLINE_HOST and console_version.lower() == "wordpress_old"
     next_version_detected = is_next or is_mts_gpon_next or is_mts_home_online_next
@@ -145,14 +268,24 @@ def detect_next_version(page, case) -> dict[str, object]:
         form_config = "mts-next-checkaddress"
     elif is_mts_online_new:
         form_config = "mts-wordpress-new"
+    elif console_version.lower() == "wordpress_new" or wordpress_new_dom:
+        form_config = "mts-wordpress-new" if host in MTS_SITE_HOSTS else "wordpress-new"
     elif is_mts_online_old:
         # The old MTS .ru page exposes the CF7 checkaddress form, not a connection form.
         form_config = "checkaddress"
+    if not (next_version_detected or is_mts_online_new):
+        form_config, locator_mode_evidence = _resolve_locator_mode(page, form_config)
+    else:
+        locator_mode_evidence = "version branch selected the locator profile"
     result = {
         "site": case.site,
         "version_probe_url": _version_probe_url(case.url),
+        "probe_navigation_timed_out": probe_navigation_timed_out,
+        "probe_navigation_retried": probe_navigation_retried,
         "console_site_version": console_version or None,
         "next_storage_marker_present": storage_marker,
+        "next_framework_marker_present": next_framework_marker_present,
+        "next_framework_paths": next_framework_paths[:10],
         "mts_gpon_next_dom_marker_present": (
             mts_next_dom if host == MTS_HOME_GPON_HOST else False
         ),
@@ -161,13 +294,15 @@ def detect_next_version(page, case) -> dict[str, object]:
         ),
         "mts_home_online_wordpress_dom_marker_present": mts_home_online_wordpress_dom,
         "mts_wordpress_new_dom_marker_present": mts_wordpress_new_dom,
+        "wordpress_new_dom_marker_present": wordpress_new_dom,
         "detected_version": (
             "Next" if is_next or is_mts_gpon_next or is_mts_home_online_next else
-            "wordpress_new" if is_mts_online_new else
+            "wordpress_new" if console_version.lower() == "wordpress_new" or wordpress_new_dom else
             "WordPress" if is_mts_home_online_wordpress else
             console_version or "Unknown"
         ),
         "locator_mode": form_config,
+        "locator_mode_evidence": locator_mode_evidence,
         "decision": "skip" if next_version_detected or is_mts_online_new else "continue",
         "skip_reason": (
             "Next version detected; automatically skipped per search-test scope"

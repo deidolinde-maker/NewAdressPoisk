@@ -37,11 +37,22 @@
         "items": ["[role='option']", "[role='listbox'] li", ".suggestions__item", ".suggestion-item", ".autocomplete__item", ".autocomplete-item", ".ui-menu-item", "[class*='suggest'] li", "[class*='autocomplete'] li", "[class*='dropdown'] li", "[data-street-results] .address-item[data-index]", "[data-house-results] .address-item[data-index]", ".address-results.street-results .address-item", ".address-results.house-results .address-item"]
       }
     },
+    "wordpress-new": {
+      "container": "form[data-address-form], form.AdressForm.lead-form, form.AddressModalForm.lead-form, form.AdressCheckForm.lead-form",
+      "open": "button[data-modal-open='address'], [data-modal-open='address'][role='button'], button[data-modal-open='floating-lead'], [data-modal-open='floating-lead'][role='button'], .FloatingMenu__bar button.FloatingMenu__cta, .TariffCard button.Button.Button--action.Button--big.Button--fullWidth, .tariffs__address",
+      "street": "input[data-street-input], input[name='Street']:not([data-business-street-input]):not(:disabled)",
+      "house": "input[data-house-input], input[name='House']:not([data-business-house-input]):not(:disabled)",
+      "suggestions": {
+        "street_list": "[data-street-results], .street-results",
+        "house_list": "[data-house-results], .house-results",
+        "items": ["[role='option']", "[role='listbox'] li", ".suggestions__item", ".suggestion-item", ".autocomplete__item", ".autocomplete-item", ".ui-menu-item", "[class*='suggest'] li", "[class*='autocomplete'] li", "[class*='dropdown'] li", "[data-street-results] .address-item[data-index]", "[data-house-results] .address-item[data-index]", ".address-results.street-results .address-item", ".address-results.house-results .address-item"]
+      }
+    },
     "connection": {
       "open": "#btnup.connection_address_button, .connection_address_button, #btnup",
       "open_from_cards": ".connection_address_card_button",
-      "street": "input.connection_address_street, input[name='AddresStreet'], input#city[placeholder='Адрес'], input#city",
-      "house": "input.connection_address_house, input[name='AddresHouse']",
+      "street": "input.connection_address_street, input[name='AddresStreet'], input#city[placeholder='Адрес'], input#city, input#address_street, input[placeholder='Улица'], input[placeholder='улица']",
+      "house": "input.connection_address_house, input[name='AddresHouse'], input#address_house, input[placeholder='Дом'], input[placeholder='дом']",
       "suggestions": {
         "street_list": "#street-list",
         "house_list": "#house-list",

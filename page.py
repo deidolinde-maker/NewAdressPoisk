@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import time
+from urllib.parse import urlsplit
 
 if __package__:
     from .models import AddressSearchCase, normalize_house, normalize_text, street_matches
@@ -61,7 +62,15 @@ class AddressSearchForm:
         raise AssertionError("Address form opened, but no visible editable street input appeared")
 
     def open(self) -> None:
-        if self.page.url.rstrip("/") != self.case.url.rstrip("/"):
+        current = urlsplit(self.page.url)
+        target = urlsplit(self.case.url)
+        current_host = (current.hostname or "").lower().removeprefix("www.")
+        target_host = (target.hostname or "").lower().removeprefix("www.")
+        same_landing = (
+            current_host == target_host
+            and current.path.rstrip("/") == target.path.rstrip("/")
+        )
+        if not same_landing:
             self.page.goto(self.case.url, wait_until="domcontentloaded")
         region_accept_selector = self.form_config.get("region_accept")
         if region_accept_selector:
@@ -195,6 +204,24 @@ class AddressSearchForm:
                     visible = [rows.nth(i) for i in range(rows.count()) if rows.nth(i).is_visible()]
                     if visible:
                         return visible
+                # Addresska 2 lists on some WordPress New landings render options as
+                # unlabelled direct DIV children. These roots are already scoped to the
+                # active form or its aria-controls list, so direct children are safe rows.
+                direct_rows = root.locator(":scope > *")
+                visible_direct_rows = []
+                for index in range(direct_rows.count()):
+                    candidate = direct_rows.nth(index)
+                    try:
+                        if not candidate.is_visible():
+                            continue
+                        label = " ".join((candidate.inner_text() or "").split()).casefold().replace("…", "...")
+                        if label in {"поиск улиц...", "поиск домов...", "загрузка..."}:
+                            continue
+                        visible_direct_rows.append(candidate)
+                    except Exception:
+                        continue
+                if visible_direct_rows:
+                    return visible_direct_rows
         # Some MTS Next builds render the test-id rows in a portal outside the form.
         # The aria-controls/aria-owns roots above are preferred; this is a narrow fallback.
         if self.active_input is not None and specific_item_selectors:
