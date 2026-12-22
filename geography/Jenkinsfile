@@ -1,0 +1,84 @@
+pipeline {
+    agent any
+    triggers { cron('''TZ=Europe/Moscow
+20 4 * * *''') }
+    options {
+        timestamps()
+        timeout(time: 30, unit: 'MINUTES')
+        disableConcurrentBuilds()
+    }
+    environment {
+        PYTHONUNBUFFERED = '1'
+        PLAYWRIGHT_BROWSERS_PATH = '/var/lib/jenkins/cache/ms-playwright'
+        PIP_CACHE_DIR = '/var/lib/jenkins/cache/pip'
+        TEST_ENV = 'PROD'
+    }
+    stages {
+        stage('Prepare geography') {
+            steps {
+                script {
+                    env.PROJECT_DIR = fileExists('addresska2_search/pytest.ini') ? 'addresska2_search' : '.'
+                }
+                dir(env.PROJECT_DIR) {
+                    dir('geography/reports') { deleteDir() }
+                    dir('geography/allure-results') { deleteDir() }
+                    sh '''
+                        set -eu
+                        python3 -m venv .venv-geography
+                        .venv-geography/bin/python -m pip install --disable-pip-version-check -r requirements.txt
+                        .venv-geography/bin/python -m playwright install chromium
+                    '''
+                }
+            }
+        }
+        stage('Addresska 2 geography') {
+            steps {
+                dir(env.PROJECT_DIR) {
+                    withCredentials([string(credentialsId: 'browser_proxy_creds', variable: 'BROWSER_PROXY_CREDS')]) {
+                        sh '''
+                            set +e
+                            .venv-geography/bin/python -m pytest -c pytest.ini --confcutdir=. geography/tests \\
+                                -vv --junitxml=geography/reports/junit.xml --alluredir=geography/allure-results
+                            status=$?
+                            .venv-geography/bin/python -m geography.coverage_check || exit 1
+                            exit "$status"
+                        '''
+                    }
+                }
+            }
+        }
+    }
+    post {
+        always {
+            script {
+                def project = env.PROJECT_DIR ?: '.'
+                def prefix = project == '.' ? 'geography' : "${project}/geography"
+                catchError(buildResult: 'FAILURE') {
+                    junit testResults: "${prefix}/reports/junit.xml", allowEmptyResults: false
+                }
+                catchError(buildResult: 'FAILURE') {
+                    allure includeProperties: false, jdk: '', results: [[path: "${prefix}/allure-results"]]
+                }
+                catchError(buildResult: 'FAILURE') {
+                    archiveArtifacts artifacts: "${prefix}/reports/**,${prefix}/allure-results/**", allowEmptyArchive: true
+                }
+                def result = currentBuild.currentResult ?: 'UNKNOWN'
+                try {
+                    withCredentials([
+                        string(credentialsId: 'telegram_proxy_url', variable: 'TELEGRAM_PROXY_URL'),
+                        string(credentialsId: 'telegram_proxy_auth_secret', variable: 'TELEGRAM_PROXY_AUTH_SECRET'),
+                        string(credentialsId: 'tg_proxy_creds_survarius', variable: 'TELEGRAM_PROXY_CREDS')
+                    ]) {
+                        withEnv(["CURRENT_RESULT=${result}", 'JUNIT_PATH=geography/reports/junit.xml']) {
+                            dir(project) {
+                                sh 'python3 notify_telegram.py'
+                            }
+                        }
+                    }
+                } catch (Exception ignored) {
+                    echo 'Geography notification failed'
+                }
+            }
+        }
+    }
+}

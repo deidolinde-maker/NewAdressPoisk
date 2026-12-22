@@ -1,0 +1,18 @@
+{
+  "cases": [
+    {
+      "case_id": "geo-msk-petrozavodsk",
+      "site": "mts-internet.online",
+      "url": "https://mts-internet.online/moskva",
+      "form": "connection",
+      "source_region": "Москва",
+      "target_region": "Петрозаводск",
+      "expected_region_url": "petrozavodsk",
+      "expected_locality_name": "Петрозаводск",
+      "street_query": "Тапиола",
+      "expected_street": "Тапиола ул",
+      "house_query": "3",
+      "expected_house": "3"
+    }
+  ]
+}

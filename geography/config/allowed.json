@@ -1,0 +1,46 @@
+{
+  "cases": [
+    {
+      "case_id": "geo-msk-khimki",
+      "site": "mts-internet.online",
+      "url": "https://mts-internet.online/moskva",
+      "form": "connection",
+      "source_region": "Москва",
+      "target_region": "Московская область",
+      "expected_region_url": "moskovskaya-oblast",
+      "expected_locality_name": "Химки",
+      "street_query": "Молодежная",
+      "expected_street": "Молодежная ул",
+      "house_query": "10",
+      "expected_house": "10"
+    },
+    {
+      "case_id": "geo-msk-balashiha",
+      "site": "mts-internet.online",
+      "url": "https://mts-internet.online/moskva",
+      "form": "connection",
+      "source_region": "Москва",
+      "target_region": "Балашиха",
+      "expected_region_url": "balashiha",
+      "expected_locality_name": "Балашиха",
+      "street_query": "Чехова",
+      "expected_street": "Чехова ул",
+      "house_query": "10",
+      "expected_house": "10"
+    },
+    {
+      "case_id": "geo-spb-kudrovo",
+      "site": "mts-internet.online",
+      "url": "https://mts-internet.online/sankt-peterburg",
+      "form": "connection",
+      "source_region": "Санкт-Петербург",
+      "target_region": "Ленинградская область",
+      "expected_region_url": "leningradskaya-oblast",
+      "expected_locality_name": "Кудрово",
+      "street_query": "Европейский",
+      "expected_street": "Европейский пр-кт",
+      "house_query": "15",
+      "expected_house": "15"
+    }
+  ]
+}

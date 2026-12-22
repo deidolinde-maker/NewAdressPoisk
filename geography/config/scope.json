@@ -1,0 +1,23 @@
+{
+  "cases": [
+    {
+      "case_id": "geo-msk-region-scope",
+      "site": "mts-internet.online",
+      "url": "https://mts-internet.online/moskva",
+      "form": "connection",
+      "source_region": "Москва",
+      "target_region": "Москва",
+      "expected_region_url": "moskva",
+      "expected_locality_name": "Кокошкино",
+      "street_query": "Ленина",
+      "expected_street": "Ленина ул",
+      "house_query": "1",
+      "expected_house": "1",
+      "allowed_regions": {
+        "moskva": "Москва",
+        "moskovskaya-oblast": "Московская область",
+        "balashiha": "Балашиха"
+      }
+    }
+  ]
+}
