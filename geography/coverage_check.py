@@ -28,3 +28,7 @@ if __name__ == "__main__":
     errors = problems(Path(__file__).parent / "reports/junit.xml")
     if errors:
         raise SystemExit("Неполное покрытие или ошибки географии:\n" + "\n".join(errors))
+    by_site = Counter(c.address.site for group in load_geography().values() for c in group)
+    print(f"География проверена на {len(by_site)} сайтах. Пройдено сценариев — {sum(by_site.values())}.")
+    for site, count in sorted(by_site.items()):
+        print(f"{site} — {count}/{count}")

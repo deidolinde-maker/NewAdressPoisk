@@ -23,6 +23,10 @@ class GeographyNetwork(AddressSearchNetwork):
         self.allowed_labels = {}
         self.street = None
         self.city_selected = False
+        self.subtitles = {}
+
+    def subtitle(self, street):
+        return street.get("subtitle") or self.subtitles.get(str(street.get("street_id")))
 
     def _on_request(self, request):
         if urlsplit(request.url).hostname != urlsplit(self.page.url).hostname:
@@ -68,10 +72,10 @@ class GeographyNetwork(AddressSearchNetwork):
             return self.street is not None and str(record["street_id"]) == str(self.street["street_id"])
         if record.get("region_url") and record["region_url"] != case.expected_region_url:
             return False
-        if self.city_selected and not self._requires_locality_id(case) and record.get("subtitle"):
+        if not self._requires_locality_id(case) and self.subtitle(record):
             # A city-level address must not match a street in a named microdistrict.
             # Keep the entire subtitle, including any suffix after a comma.
-            city = re.sub(r"^(?:г\.?|город)\s+", "", normalize_text(record["subtitle"]))
+            city = re.sub(r"^(?:г\.?|город)\s+", "", normalize_text(self.subtitle(record)))
             return city == normalize_text(case.expected_locality_name)
         if not self._requires_locality_id(case) and record.get("region_url") == case.expected_region_url:
             return True
@@ -92,6 +96,8 @@ class GeographyNetwork(AddressSearchNetwork):
         self.responses[kind] = event
         details = self.evidence[kind] = {"status": event.status, "transport": event.endpoint_variant}
         self._assert_endpoint_variant(event, kind)
+        if "base_skip_reason" in self.evidence and event.endpoint_variant != "landings_wp_rest":
+            raise ValueError(f"{kind}: не подтверждён адресный API WordPress New")
         if event.status != 200:
             raise ConnectionError(f"{kind}: HTTP {event.status}")
         if street_id is not None:
@@ -133,6 +139,8 @@ class GeographyNetwork(AddressSearchNetwork):
                     raise ValueError(f"{kind}: отсутствует {key}")
             rows.append(row)
         details["count"] = len(rows)
+        if kind == "streets":
+            self.subtitles = {str(row["street_id"]): item.get("subtitle") for row, item in zip(rows, items)}
         details["sample"] = [{k: row[k] for k in ("street_id", "region_id", "locality_id", "id",
                               "house_id", "full", "region_url", "subtitle") if k in row} for row in rows[:3]]
         if self.case.allowed_regions:

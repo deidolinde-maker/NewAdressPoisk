@@ -1,13 +1,17 @@
+from collections import Counter
 from dataclasses import replace
 import json
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import Mock
 import xml.etree.ElementTree as ET
 
 import pytest
 
 from geography.cases import load_geography
+from configuration import load_cases
 from geography.coverage_check import problems
+from geography.helpers import _landing, _read_only
 from geography.transport import GeographyNetwork
 from network import SearchRequest
 
@@ -21,13 +25,92 @@ from network import SearchRequest
     (lambda rows: rows.append(dict(rows[0], case_id="another")), "Ambiguous"),
 ])
 def test_invalid_data(tmp_path, mutation, pattern):
-    for name in ("allowed.json", "forbidden.json", "scope.json"):
+    for name in ("allowed.json", "forbidden.json", "scope.json", "routes.json"):
         config = json.loads((Path(__file__).parents[1] / "config" / name).read_text(encoding="utf8"))
         if name == "allowed.json":
             mutation(config["cases"])
         (tmp_path / name).write_text(json.dumps(config), encoding="utf8")
     with pytest.raises(ValueError, match=pattern):
         load_geography(tmp_path)
+
+
+def test_every_site_has_all_applicable_flows():
+    groups = load_geography()
+    base = {a.site: a.form for a in load_cases()}
+    cases = [c for group in groups.values() for c in group]
+    assert len(base) == 25
+    assert len(cases) == len({c.case_id for c in cases}) == 124
+    assert {c.address.site: c.address.form for c in cases} == base
+    for name in ("scope", "forbidden"):
+        assert Counter(c.address.site for c in groups[name]) == {site: 1 for site in base}
+    for site in base:
+        expected = {"Московская область", "Балашиха"}
+        if site != "akado-ru.online":
+            expected.add("Ленинградская область")
+        assert {c.target_region for c in groups["allowed"] if c.address.site == site} == expected
+
+
+@pytest.mark.parametrize("mutation", [
+    lambda routes: routes.pop("mts-home.online"),
+    lambda routes: routes["ttk-internet.ru"].update({"Санкт-Петербург": None}),
+    lambda routes: routes["ttk-internet.ru"].update({"Москва": "https://ttk-internet.ru/sankt-peterburg"}),
+    lambda routes: routes["beeline-ru.online"].update({"Москва": "https://providerdom.ru/"}),
+])
+def test_missing_or_swapped_routes_are_invalid(tmp_path, mutation):
+    for name in ("allowed.json", "forbidden.json", "scope.json", "routes.json"):
+        config = json.loads((Path(__file__).parents[1] / "config" / name).read_text(encoding="utf8"))
+        if name == "routes.json":
+            mutation(config)
+        (tmp_path / name).write_text(json.dumps(config), encoding="utf8")
+    with pytest.raises(ValueError, match="route"):
+        load_geography(tmp_path)
+
+
+@pytest.mark.parametrize("method,permitted", [
+    ("GET", True), ("POST", False), ("DELETE", False), ("PUT", False), ("PATCH", False)
+])
+def test_read_only_browser(method, permitted):
+    route = Mock()
+    route.request.method = method
+    _read_only(route)
+    assert route.continue_.called == permitted
+    assert route.abort.called != permitted
+
+
+def test_unsupported_version_gets_a_fresh_context_before_address_input(monkeypatch):
+    addr = next(c for c in load_cases() if c.site == "beeline-internet.online")
+    versions = [
+        dict(detected_version="Next", decision="skip", skip_reason="Next"),
+        dict(detected_version="WordPress", decision="continue", skip_reason=None),
+    ]
+    probe = Mock(side_effect=versions)
+    monkeypatch.setattr("geography.helpers.detect_next_version", probe)
+    page, make, evidence = Mock(), Mock(), {}
+    selected, version = _landing(page, addr, make, evidence)
+    assert selected is make.return_value.new_page.return_value
+    assert version["decision"] == "continue"
+    assert [v["version"] for v in evidence["versions"]] == ["Next", "WordPress"]
+    assert make.call_count == 1
+    for current in (page, selected):
+        current.context.route.assert_called_once_with("**/*", _read_only)
+
+
+@pytest.mark.parametrize("marker", [True, False])
+def test_home_online_wp_requires_actual_form_and_wp_transport(monkeypatch, marker):
+    case = next(c for c in load_geography()["scope"] if c.address.site == "mts-home-online.ru")
+    probe = dict(detected_version="wordpress_new", decision="skip", skip_reason="base",
+                 wordpress_new_dom_marker_present=marker)
+    monkeypatch.setattr("geography.helpers.detect_next_version", lambda *_: probe)
+    evidence = {}
+    _, result = _landing(Mock(), case.address, Mock(), evidence)
+    assert result["decision"] == ("continue" if marker else "skip")
+    assert probe["decision"] == "skip"
+    if marker:
+        net = GeographyNetwork(None, case, evidence)
+        net.requests = [SearchRequest("streets", "GET", "", "/cf7proxy/v1/streets",
+                                      {"query": ["Ленина"]}, "cf7_rest", 200, '{"data":[]}')]
+        with pytest.raises(ValueError, match="WordPress New"):
+            net.wait(0, "streets", "Ленина")
 
 
 @pytest.mark.parametrize("mode", ["complete", "empty", "missing", "skipped", "all_skipped", "duplicate", "error"])

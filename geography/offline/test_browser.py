@@ -167,9 +167,39 @@ def run(page, monkeypatch, case, *, forbidden=False, error=None, hidden=None,
         assert page.locator("input[type=tel]").input_value() == ""
 
 
-DATA = load_geography()
+DATA = {group: [c for c in cases if c.address.site == "mts-internet.online"]
+        for group, cases in load_geography().items()}
 FORBIDDEN = DATA["forbidden"][0]
 SCOPE = DATA["scope"][0]
+
+
+@pytest.mark.parametrize("site,source,heading,valid", [
+    ("akado-ru.online", "Москва", "Акадо Москва Домашний интернет", True),
+    ("online-beeline.ru", "Москва", "Подключить интернет в Москве", True),
+    ("online-beeline.ru", "Москва", "Подключить интернет в России", False),
+    ("online-beeline.ru", "Москва", "Интернет в Московской области", False),
+    ("providerdom.ru", "Санкт-Петербург", "Санкт-Петербург", True),
+])
+def test_confirm_source_on_root_and_regional_subdomain(page, site, source, heading, valid):
+    case = next(c for c in load_geography()["allowed"] if c.address.site == site and c.source_region == source)
+    page.context.route("**/*", lambda route: route.fulfill(
+        content_type="text/html; charset=utf-8", body=f"<title>{heading}</title>"))
+    page.goto(case.address.url)
+    form = GeographyForm(page, case.address, {})
+    if valid:
+        assert form.check_source(source)
+    else:
+        with pytest.raises(AssertionError, match="Исходный регион"):
+            form.check_source(source)
+
+
+def test_spb_redirect_to_moscow_is_not_coverage(page):
+    case = next(c for c in load_geography()["allowed"] if c.address.site == "providerdom.ru"
+                and c.source_region == "Санкт-Петербург")
+    page.context.route("**/*", lambda route: route.fulfill(body="Москва"))
+    page.goto("https://providerdom.ru/")
+    with pytest.raises(AssertionError, match="другая региональная"):
+        GeographyForm(page, case.address, {}).check_source(case.source_region)
 
 
 @pytest.mark.parametrize("transport", ["rest", "ajax", "wp"])

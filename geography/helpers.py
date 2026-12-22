@@ -41,10 +41,17 @@ class GeographyForm(AddressSearchForm):
             text = region.inner_text()
             assert contains_place(text, source), f"Ожидался {source}, показан {text}"
             return text
-        # Only explicitly regional paths can substitute for a missing header.
+        # An unqualified home page must also confirm the region in its content.
         slug = {"Москва": "moskva", "Санкт-Петербург": "sankt-peterburg"}.get(source)
-        assert slug and actual.path.strip("/").split("/")[0] == slug, "Исходный регион не подтверждён"
-        return actual.path
+        if slug and (actual.path.strip("/") == slug or actual.hostname == f"{slug}.{self.case.site}"):
+            return actual.netloc + actual.path
+        texts = self.page.locator("h1, .header__city, .header__city-block-item").filter(visible=True).all_inner_texts()
+        texts.append(self.page.title())
+        if source == "Москва":
+            for text in texts:
+                if re.search(r"\bМоскв[ае]\b", text, re.I):
+                    return text[:150]
+        raise AssertionError("Исходный регион не подтверждён")
 
     def city(self, city):
         field = self._first_visible_editable(self.active_form.locator(
@@ -154,12 +161,14 @@ def _search(form, case, network, forbidden, evidence):
     rows, options = form.suggestions("street", network)
     named, target = network.street_candidates(rows)
     same_name = [(option, label) for option, label in options if street_matches(addr.street_query, label)]
-    if network.city_selected and target and target[0].get("subtitle"):
+    if not forbidden and target and network.subtitle(target[0]):
         # WordPress can still return streets from other towns after choosing a city.
         street = target[0]
-        expected = normalize_text(f"{street['full']} {street['subtitle']}")
-        matches = [(o, s) for o, s in same_name if normalize_text(s) == expected]
-        if (not matches and len(same_name) == 1
+        name, _, kind = street["full"].rpartition(" ")
+        expected = {normalize_text(f"{variant} {network.subtitle(street)}")
+                    for variant in (street["full"], f"{kind} {name}")}
+        matches = [(o, s) for o, s in same_name if normalize_text(s) in expected]
+        if (network.city_selected and not matches and len(same_name) == 1
                 and normalize_text(same_name[0][1]) == normalize_text(street["full"])):
             # Some forms render the street alone. Its ID is checked after selection.
             matches = same_name
@@ -223,11 +232,49 @@ def _search(form, case, network, forbidden, evidence):
     return "selected"
 
 
-def check_geography(page, case, *, forbidden):
+def _read_only(route):
+    if route.request.method in {"GET", "HEAD", "OPTIONS"}:
+        return route.continue_()
+    return route.abort()
+
+
+def _landing(page, addr, new_context, evidence):
+    """Reopen only unsupported A/B variants, never a failed address check."""
+    attempts = evidence["versions"] = []
+    limit = 8 if new_context and addr.site in {
+        "beeline-internet.online", "mts-home.online", "mts-home-gpon.ru"
+    } else 1
+    for i in range(limit):
+        if i:
+            if i > 1:
+                page.context.close()
+            page = new_context().new_page()
+        if new_context:
+            page.context.route("**/*", _read_only)
+            page.context.add_init_script(
+                "addEventListener('submit', e => {e.preventDefault();e.stopImmediatePropagation()}, true)"
+            )
+        version = detect_next_version(page, addr)
+        # The shared runner predates this site's migration to landings-address/v1.
+        # Probe the new form only in geography. Its actual GETs must pass validation.
+        if (addr.site == "mts-home-online.ru" and version["detected_version"] == "wordpress_new"
+                and version["wordpress_new_dom_marker_present"] and version["decision"] == "skip"):
+            evidence["base_skip_reason"] = version["skip_reason"]
+            version = dict(version, decision="continue", skip_reason=None, locator_mode="mts-wordpress-new")
+        attempts.append(dict(version=version["detected_version"], decision=version["decision"],
+                             reason=version["skip_reason"]))
+        if version["decision"] != "skip":
+            break
+    return page, version
+
+
+def check_geography(page, case, *, forbidden, new_context=None):
     addr = case.address
-    title = "CL-017 · Регионы московской выдачи" if case.allowed_regions else (
-        f"{addr.case_id} · {case.source_region} → {case.target_region}")
+    title = f"{addr.site} · " + ("CL-017 · Регионы московской выдачи" if case.allowed_regions else
+                                  f"{case.source_region} → {case.target_region} · {addr.expected_locality_name}")
     allure.dynamic.title(title)
+    allure.dynamic.sub_suite(addr.site)
+    allure.dynamic.parameter("site", addr.site)
     evidence = dict(case_id=addr.case_id, build=os.getenv("BUILD_NUMBER", "local"),
                     environment=os.getenv("TEST_ENV", "unspecified"), url=addr.url, form=addr.form,
                     source=case.source_region, target=case.target_region, stage="version",
@@ -235,17 +282,19 @@ def check_geography(page, case, *, forbidden):
                                   locality=addr.expected_locality_name, house=addr.expected_house))
     if case.allowed_regions:
         evidence["expected"]["allowed_regions"] = list(case.allowed_regions.values())
-    network = GeographyNetwork(page, case, evidence)
+    network = None
     form = None
-    network.start()
     try:
-        version = detect_next_version(page, addr)
+        page, version = _landing(page, addr, new_context, evidence)
         mode = version["locator_mode"]
+        allure.dynamic.parameter("geography_profile", mode)
         evidence.update(version=version["detected_version"], locator_mode=mode)
         if version["decision"] == "skip":
             evidence["actual"] = version["skip_reason"]
             pytest.skip(version["skip_reason"])
         evidence["stage"] = "source"
+        network = GeographyNetwork(page, case, evidence)
+        network.start()
         form = GeographyForm(page, addr, load_form_config(mode))
         form.bind()
         evidence["observed_source"] = form.check_source(case.source_region)
@@ -264,6 +313,7 @@ def check_geography(page, case, *, forbidden):
                 evidence["screenshot"] = "unavailable"
         raise
     finally:
-        network.stop()
+        if network is not None:
+            network.stop()
         allure.attach(json.dumps(evidence, ensure_ascii=False, indent=2), name="geography",
                       attachment_type=allure.attachment_type.JSON)

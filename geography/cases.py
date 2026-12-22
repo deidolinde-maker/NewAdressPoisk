@@ -1,5 +1,5 @@
 """Independent, reviewed geography data. No sender imports or generated address IDs."""
-from dataclasses import dataclass, fields
+from dataclasses import dataclass, fields, replace
 import json
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -74,4 +74,42 @@ def load_geography(directory=Path(__file__).parent / "config"):
     if any(c.target_region == "Московская область" and c.address.expected_locality_name == "Балашиха"
            for c in groups["allowed"]):
         raise ValueError("The Moscow Oblast case must be outside Balashikha")
-    return groups
+    routes = json.loads((directory / "routes.json").read_text(encoding="utf8"))
+    return expand_routes(groups, existing, routes)
+
+
+def expand_routes(groups, existing, routes):
+    """Use the base inventory for site/form pairs, never for expected geography."""
+    forms = {}
+    for item in existing:
+        if forms.setdefault(item.site, item.form) != item.form:
+            raise ValueError(f"Ambiguous form for {item.site}")
+    if set(routes) != set(forms):
+        raise ValueError(f"Geography route inventory mismatch: {sorted(set(routes) ^ set(forms))}")
+    result = {group: [] for group in groups}
+    ids = {item.case_id for item in existing}
+    for site, paths in routes.items():
+        if set(paths) != {"Москва", "Санкт-Петербург"}:
+            raise ValueError(f"Incomplete regional routes: {site}")
+        for group, cases in groups.items():
+            for template in cases:
+                source = template.source_region
+                url = paths[source]
+                if site == "akado-ru.online" and source == "Санкт-Петербург" and url is None:
+                    # Moscow-only landing, no SPb route or region picker.
+                    continue
+                slug = "moskva" if source == "Москва" else "sankt-peterburg"
+                allowed = {f"https://{site}/{slug}", f"https://{slug}.{site}/"}
+                if source == "Москва":
+                    allowed.add(f"https://{site}/")
+                if url not in allowed:
+                    raise ValueError(f"Invalid geography route for {site}, {source}: {url}")
+                case_id = template.case_id
+                if site != template.address.site:
+                    case_id = f"{site}-{case_id}"
+                if case_id in ids:
+                    raise ValueError(f"Duplicate geography ID: {case_id}")
+                ids.add(case_id)
+                addr = replace(template.address, site=site, form=forms[site], url=url, case_id=case_id)
+                result[group].append(replace(template, address=addr))
+    return result
