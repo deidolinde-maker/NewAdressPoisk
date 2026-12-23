@@ -8,6 +8,14 @@ The search test checks only the Addresska 2 street/house UI flow and its HTTP re
 
 The search test uses version handling from Big landing test 2: every detected Next version is skipped automatically. A WordPress-new version uses the `data-address-form` locators; the known `mts-home-online.ru` WordPress-new variant remains skipped because it does not use Addresska 2. For other non-Next pages, the locator profile is resolved from visible address fields or a visible form opener using the configured Big landing profiles. Version and locator evidence are attached to Allure. Each non-skipped case checks the V2 endpoint and payload; the endpoint recorder supports both CF7 REST and `admin-ajax.php` transports.
 
+## online-beeline.ru
+
+Search and Sender inspect the visible address widget before starting a lookup. If Next is served, both suites open a fresh browser context, up to eight visits total. Only WordPress runs the Addresska 2 checks. Eight Next visits produce an explicit skip. An ambiguous widget or an unavailable landing fails the check. The inline CF7 form takes priority over generic connection fields.
+
+For this host only, a 404 from a matching WordPress address GET allows up to two additional lookups. The HTTP status is recorded without waiting for the HTML error body. A successful response must still pass normal address checks. No lead is retried.
+
+Local A/B and lookup tests run from the repository root with `python -m pytest -c pytest.ini --confcutdir=. offline -q`.
+
 ## TS provider verifier
 
 `verifier/addresska2_provider_verifier.ts` is a separate TypeScript test for the 101internet TS page. It reads the newest sender run from `ADDRESSKA2_VERIFIER_HANDOFF_DIR` (or the shared Jenkins default), validates the successful V2 handoffs, extracts and deduplicates their `frontend_house_id` values, and compares each home's provider IDs between the page and production `myfias.provider_address_v2`. Set `ADDRESSKA2_VERIFIER_RUN_ID` to pin a specific sender run. The test does not use a hard-coded house ID and does not check tariffs yet. The sender and verifier Jenkins jobs need access to the same shared handoff directory. For `region_id=77`, frontend provider ID `5` (МТС) is recorded as a known Moscow exception when it is present on the page but absent from `provider_address_v2`; all other extra provider IDs still fail the comparison.

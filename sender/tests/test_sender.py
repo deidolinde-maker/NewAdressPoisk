@@ -11,14 +11,14 @@ try:
     from addresska2_search.configuration import load_form_config
     from addresska2_search.network import AddressSearchNetwork
     from addresska2_search.page import AddressSearchForm
-    from addresska2_search.versioning import detect_next_version
+    from addresska2_search.versioning import select_search_landing
 except ModuleNotFoundError as exc:
     if exc.name != "addresska2_search":
         raise
     from configuration import load_form_config
     from network import AddressSearchNetwork
     from page import AddressSearchForm
-    from versioning import detect_next_version
+    from versioning import select_search_landing
 from sender.flow import Addresska2Sender, load_sender_config
 
 
@@ -26,8 +26,7 @@ SENDER_CONFIG_PATH = Path(__file__).resolve().parents[1] / "config" / "sender.js
 
 
 @pytest.mark.e2e
-def test_addresska2_sender(address_case, page, tmp_path, addresska2_run_meta):
-    search_network = AddressSearchNetwork(page)
+def test_addresska2_sender(address_case, page, new_context, tmp_path, addresska2_run_meta):
     sender = None
     try:
         import allure
@@ -45,9 +44,10 @@ def test_addresska2_sender(address_case, page, tmp_path, addresska2_run_meta):
     except ImportError:
         pass
 
+    page, version = select_search_landing(page, address_case, new_context)
+    search_network = AddressSearchNetwork(page)
     search_network.start()
     try:
-        version = detect_next_version(page, address_case)
         if version["decision"] == "skip":
             pytest.skip(
                 f"[{address_case.site}] {version['skip_reason']}; "

@@ -9,7 +9,7 @@ try:
     from addresska2_search.models import normalize_text, street_matches
     from addresska2_search.network import AddressSearchNetwork
     from addresska2_search.page import AddressSearchForm
-    from addresska2_search.versioning import detect_next_version
+    from addresska2_search.versioning import select_search_landing
 except ModuleNotFoundError as exc:
     if exc.name != "addresska2_search":
         raise
@@ -17,15 +17,14 @@ except ModuleNotFoundError as exc:
     from models import normalize_text, street_matches
     from network import AddressSearchNetwork
     from page import AddressSearchForm
-    from versioning import detect_next_version
+    from versioning import select_search_landing
 
 
 @pytest.mark.e2e
-def test_addresska2_search(address_case, page, tmp_path):
+def test_addresska2_search(address_case, page, new_context, tmp_path):
     if address_case is None:
         pytest.skip("Addresska 2 search fixtures have not been provided yet")
 
-    network = AddressSearchNetwork(page)
     try:
         import allure
 
@@ -40,9 +39,10 @@ def test_addresska2_search(address_case, page, tmp_path):
         allure.dynamic.parameter("house", address_case.house_query)
     except ImportError:
         pass
+    page, version = select_search_landing(page, address_case, new_context)
+    network = AddressSearchNetwork(page)
     network.start()
     try:
-        version = detect_next_version(page, address_case)
         if version["decision"] == "skip":
             pytest.skip(
                 f"[{address_case.site}] {version['skip_reason']}; "

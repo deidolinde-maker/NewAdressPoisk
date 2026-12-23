@@ -40,11 +40,7 @@ class GeographyNetwork(AddressSearchNetwork):
         event = self.pending.pop(response.request, None)
         if event is None:
             return
-        try:
-            event.response_text = response.text()
-        except Exception:
-            event.response_text = None
-        event.status = response.status
+        event.record_response(response)
 
     def _requires_locality_id(self, case):
         # City-level V2 streets (e.g. Balashikha) have no locality_id.

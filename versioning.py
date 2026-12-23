@@ -11,6 +11,8 @@ except ImportError:
     PlaywrightTimeoutError = TimeoutError
 
 
+ONLINE_BEELINE_HOST = "online-beeline.ru"
+AB_LANDING_ATTEMPTS = 8
 NEXT_STORAGE_KEY = "landing-yandex-events:v1"
 NEXT_VERSION_WAIT_MS = 5000
 BEELINE_NEXT_VERSION_WAIT_MS = 12000
@@ -91,6 +93,52 @@ def _version_probe_url(url: str) -> str:
         return url
     query = f"{parsed.query}&_ym_debug=1" if parsed.query else "_ym_debug=1"
     return urlunsplit((parsed.scheme, parsed.netloc, parsed.path, query, parsed.fragment))
+
+
+def _online_beeline_dom(page, url: str) -> str:
+    """Prefer the visible widget to stale analytics or a prefetched Next asset."""
+    modern = page.locator(
+        'main form:not([role=dialog] form):has(input[aria-label="Улица"])'
+        ':has(input[aria-label="Дом"]):has(input[type=tel])'
+    ).filter(visible=True).first
+    legacy = page.locator(
+        "form:has(.checkaddress_address_street):has(.checkaddress_address_house), "
+        "form:has(.connection_address_street):has(.connection_address_house)"
+    ).filter(visible=True).first
+    modern.or_(legacy).first.wait_for(state="visible", timeout=15000)
+    actual, expected = urlsplit(page.url), urlsplit(url)
+    if (actual.hostname, actual.path.rstrip("/")) != (expected.hostname, expected.path.rstrip("/")):
+        raise AssertionError("online-beeline.ru: unexpected landing after navigation")
+    is_next, is_wp = modern.is_visible(), legacy.is_visible()
+    if is_next == is_wp:
+        raise AssertionError("online-beeline.ru: ambiguous address widgets")
+    if is_next:
+        return "Next"
+    # On slow pages the form appears before the address widget binds its handlers.
+    page.wait_for_load_state("domcontentloaded", timeout=45000)
+    if not legacy.is_visible() or modern.is_visible():
+        raise AssertionError("online-beeline.ru: address widget changed during loading")
+    return "WordPress"
+
+
+def landing_pages(page, new_context, attempts):
+    """Only retry the version probe. The pytest fixture owns the selected context."""
+    for index in range(attempts):
+        if index:
+            if index > 1:
+                page.context.close()
+            page = new_context().new_page()
+        yield page
+
+
+def select_search_landing(page, case, new_context):
+    """Resolve the page before binding the search recorder or preparing a lead."""
+    limit = AB_LANDING_ATTEMPTS if case.site == ONLINE_BEELINE_HOST else 1
+    for page in landing_pages(page, new_context, limit):
+        version = detect_next_version(page, case)
+        if version["detected_version"] != "Next" or version["decision"] != "skip":
+            break
+    return page, version
 
 
 def detect_next_version(page, case) -> dict[str, object]:
@@ -176,7 +224,10 @@ def detect_next_version(page, case) -> dict[str, object]:
     try:
         probe_url = _version_probe_url(case.url)
         try:
-            page.goto(probe_url, wait_until="domcontentloaded", timeout=20000)
+            wait_until = "commit" if host == ONLINE_BEELINE_HOST else "domcontentloaded"
+            response = page.goto(probe_url, wait_until=wait_until, timeout=20000)
+            if host == ONLINE_BEELINE_HOST and response is not None and response.status >= 400:
+                raise ConnectionError(f"{host}: landing HTTP {response.status}")
         except PlaywrightTimeoutError:
             probe_navigation_timed_out = True
             current_host = (urlsplit(page.url).hostname or "").lower().rstrip(".")
@@ -201,6 +252,7 @@ def detect_next_version(page, case) -> dict[str, object]:
             if host in {BEELINE_NEXT_SKIP_HOST, MTS_HOME_GPON_HOST}
             else NEXT_VERSION_WAIT_MS
         )
+        online_dom = _online_beeline_dom(page, case.url) if host == ONLINE_BEELINE_HOST else None
         for _ in range(wait_ms // 250):
             try:
                 storage_marker = bool(page.evaluate(
@@ -221,7 +273,7 @@ def detect_next_version(page, case) -> dict[str, object]:
                     mts_next_dom = False
             else:
                 mts_next_dom = False
-            if storage_marker or console_versions or mts_next_dom or next_framework_paths:
+            if online_dom or storage_marker or console_versions or mts_next_dom or next_framework_paths:
                 break
             page.wait_for_timeout(250)
     finally:
@@ -259,6 +311,9 @@ def detect_next_version(page, case) -> dict[str, object]:
 
     next_framework_marker_present = bool(next_framework_paths)
     is_next = console_version.lower() == "next" or storage_marker or next_framework_marker_present
+    if online_dom:
+        is_next = online_dom == "Next"
+        wordpress_new_dom = False
     is_mts_gpon_next = host == MTS_HOME_GPON_HOST and (is_next or mts_next_dom)
     is_mts_home_online_next = host == MTS_HOME_ONLINE_NEXT_HOST and (is_next or mts_next_dom)
     is_mts_home_online_wordpress = (
@@ -272,11 +327,15 @@ def detect_next_version(page, case) -> dict[str, object]:
     is_mts_online_old = host == MTS_HOME_ONLINE_HOST and console_version.lower() == "wordpress_old"
     next_version_detected = is_next or is_mts_gpon_next or is_mts_home_online_next
     form_config = case.form
-    if is_mts_gpon_next or is_mts_home_online_next:
+    if online_dom == "WordPress":
+        # Generic connection selectors also match the inline CF7 fields by name.
+        # Prefer the actual form so Sender gets its matching phone and submit.
+        form_config = "checkaddress"
+    elif is_mts_gpon_next or is_mts_home_online_next:
         form_config = "mts-next-checkaddress"
     elif is_mts_online_new:
         form_config = "mts-wordpress-new"
-    elif console_version.lower() == "wordpress_new" or wordpress_new_dom:
+    elif not online_dom and (console_version.lower() == "wordpress_new" or wordpress_new_dom):
         form_config = "mts-wordpress-new" if host in MTS_SITE_HOSTS else "wordpress-new"
     elif is_mts_online_old:
         # The old MTS .ru page exposes the CF7 checkaddress form, not a connection form.
@@ -291,6 +350,7 @@ def detect_next_version(page, case) -> dict[str, object]:
         "probe_navigation_timed_out": probe_navigation_timed_out,
         "probe_navigation_retried": probe_navigation_retried,
         "console_site_version": console_version or None,
+        "online_beeline_dom": online_dom,
         "next_storage_marker_present": storage_marker,
         "next_framework_marker_present": next_framework_marker_present,
         "next_framework_paths": next_framework_paths[:10],
@@ -303,7 +363,7 @@ def detect_next_version(page, case) -> dict[str, object]:
         "mts_home_online_wordpress_dom_marker_present": mts_home_online_wordpress_dom,
         "mts_wordpress_new_dom_marker_present": mts_wordpress_new_dom,
         "wordpress_new_dom_marker_present": wordpress_new_dom,
-        "detected_version": (
+        "detected_version": online_dom or (
             "Next" if is_next or is_mts_gpon_next or is_mts_home_online_next else
             "wordpress_new" if console_version.lower() == "wordpress_new" or wordpress_new_dom else
             "WordPress" if is_mts_home_online_wordpress else

@@ -1,11 +1,13 @@
 from __future__ import annotations
 
 import time
-from urllib.parse import urlsplit
+from urllib.parse import parse_qs, urlsplit
 
 if __package__:
+    from .versioning import ONLINE_BEELINE_HOST
     from .models import AddressSearchCase, normalize_house, normalize_text, street_matches
 else:
+    from versioning import ONLINE_BEELINE_HOST
     from models import AddressSearchCase, normalize_house, normalize_text, street_matches
 
 
@@ -291,17 +293,44 @@ class AddressSearchForm:
         row.click()
         return label
 
+    def _fill_query(self, control, field: str, query: str) -> None:
+        if self.case.site != ONLINE_BEELINE_HOST:
+            control.fill(query)
+            return
+
+        # Only the WordPress lookup may be retried, never a lead or a bad V2 payload.
+        def matches(response):
+            url = urlsplit(response.url)
+            if (response.request.method != "GET" or url.hostname != ONLINE_BEELINE_HOST
+                    or url.path != "/wp-admin/admin-ajax.php"):
+                return False
+            params = parse_qs(url.query)
+            return params.get("action") == [f"cf7_proxy_{field}s"] and params.get("query") == [query]
+
+        for attempt in range(1, 4):
+            if attempt > 1:
+                self.page.wait_for_timeout(500 * (attempt - 1))
+                control.fill("")
+            with self.page.expect_response(matches, timeout=15000) as event:
+                control.fill(query)
+            status = event.value.status
+            print(f"[online-beeline.ru] {field} lookup {attempt}/3 HTTP {status}")
+            if status == 200:
+                return
+            if status != 404 or attempt == 3:
+                raise ConnectionError(f"online-beeline.ru {field} lookup HTTP {status} after {attempt} attempt(s)")
+
     def search(self) -> tuple[str, str]:
         self.open()
         street_input = self._input("street")
-        street_input.fill(self.case.street_query)
+        self._fill_query(street_input, "street", self.case.street_query)
         self._wait_for_suggestion_list("street_list")
         selected_street = self._select_suggestion(
             list_name="street_list", expected=self.case.expected_street, normalize=normalize_text
         )
 
         house_input = self._input("house")
-        house_input.fill(self.case.house_query)
+        self._fill_query(house_input, "house", self.case.house_query)
         self._wait_for_suggestion_list("house_list")
         selected_house = self._select_suggestion(
             list_name="house_list", expected=self.case.expected_house, normalize=normalize_house

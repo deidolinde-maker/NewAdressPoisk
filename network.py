@@ -7,8 +7,10 @@ from urllib.parse import parse_qs, urlparse
 from typing import Any
 
 if __package__:
+    from .versioning import ONLINE_BEELINE_HOST
     from .models import AddressSearchCase, normalize_house, normalize_text, street_matches
 else:
+    from versioning import ONLINE_BEELINE_HOST
     from models import AddressSearchCase, normalize_house, normalize_text, street_matches
 
 
@@ -30,6 +32,19 @@ class SearchRequest:
     endpoint_variant: str
     status: int | None = None
     response_text: str | None = None
+
+    def record_response(self, response) -> None:
+        # A 404 HTML stream on this A/B host may stay open until navigation.
+        # Waiting for its body blocks Playwright's lookup retry and hides the status.
+        if (response.status == 404 and self.endpoint_variant == "admin_ajax"
+                and urlparse(self.url).hostname == ONLINE_BEELINE_HOST):
+            self.status = response.status
+            return
+        try:
+            self.response_text = response.text()
+        except Exception:
+            self.response_text = None
+        self.status = response.status
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -101,11 +116,7 @@ class AddressSearchNetwork:
         for event in reversed(self.requests):
             if event.url != response.url or event.status is not None:
                 continue
-            event.status = response.status
-            try:
-                event.response_text = response.text()
-            except Exception:
-                event.response_text = None
+            event.record_response(response)
             break
 
     @staticmethod

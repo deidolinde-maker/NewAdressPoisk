@@ -12,7 +12,7 @@ from playwright.sync_api import TimeoutError as PlaywrightTimeout, expect
 from configuration import load_form_config
 from models import normalize_house, normalize_text, street_matches
 from page import AddressSearchForm
-from versioning import detect_next_version
+from versioning import AB_LANDING_ATTEMPTS, ONLINE_BEELINE_HOST, detect_next_version, landing_pages
 from geography.transport import GeographyNetwork, contains_place
 from geography.region_scope import validate_visible
 
@@ -112,7 +112,7 @@ class GeographyForm(AddressSearchForm):
         self._watch(name)
         try:
             offset = len(network.requests)
-            control.fill(query)
+            self._fill_query(control, field, query)
             kind = field + "s"
             rows = network.wait(offset, kind, query, street_id, timeout=timeout)
             event = network.responses[kind]
@@ -241,14 +241,10 @@ def _read_only(route):
 def _landing(page, addr, new_context, evidence):
     """Reopen only unsupported A/B variants, never a failed address check."""
     attempts = evidence["versions"] = []
-    limit = 8 if new_context and addr.site in {
-        "beeline-internet.online", "mts-home.online", "mts-home-gpon.ru"
+    limit = AB_LANDING_ATTEMPTS if new_context and addr.site in {
+        ONLINE_BEELINE_HOST, "beeline-internet.online", "mts-home.online", "mts-home-gpon.ru"
     } else 1
-    for i in range(limit):
-        if i:
-            if i > 1:
-                page.context.close()
-            page = new_context().new_page()
+    for page in landing_pages(page, new_context, limit):
         if new_context:
             page.context.route("**/*", _read_only)
             page.context.add_init_script(
