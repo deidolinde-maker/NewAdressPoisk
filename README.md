@@ -12,7 +12,7 @@ The search test uses version handling from Big landing test 2: every detected Ne
 
 Search and Sender inspect the visible address widget before starting a lookup. If Next is served, both suites open a fresh browser context, up to eight visits total. Only WordPress runs the Addresska 2 checks. Eight Next visits produce an explicit skip. An ambiguous widget or an unavailable landing fails the check. The inline CF7 form takes priority over generic connection fields.
 
-For this host only, a 404 from a matching WordPress address GET allows up to two additional lookups. The HTTP status is recorded without waiting for the HTML error body. A successful response must still pass normal address checks. No lead is retried.
+On this site, a matching WordPress address GET has a limit of three attempts on HTTP 404. Search and geography allow five attempts in total only when a 404 HTML response carries the Next.js header or Next router Vary marker. They restore missing or changed ab_assignment and proxy_visitor_id cookies from the same WordPress page, if unexpired, and repeat the field input. No cookie values are logged. Sender keeps the original three-attempt limit. The HTTP status is recorded without waiting for the HTML error body. A successful response must still pass normal address checks. No lead is retried.
 
 Local A/B and lookup tests run from the repository root with `python -m pytest -c pytest.ini --confcutdir=. offline -q`.
 

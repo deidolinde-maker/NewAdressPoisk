@@ -116,3 +116,40 @@ def test_only_retry_404_inside_address_lookup(page, codes):
         assert page.locator("input[type=tel]").input_value() == ""
     finally:
         net.stop()
+
+
+@pytest.mark.parametrize("recover_wp,failures,expected", [(True, 1, 2), (True, 3, 4), (True, 5, 5), (False, 3, 3)])
+def test_routed_wp_lookup(page, recover_wp, failures, expected, monkeypatch):
+    html = WP + """<script>
+        document.querySelector('input').oninput = e => {
+            if (e.target.value) fetch('/wp-admin/admin-ajax.php?action=cf7_proxy_streets&query=' +
+                encodeURIComponent(e.target.value));
+        };
+    </script>"""
+    observed = []
+
+    def route_request(route):
+        req = route.request
+        assert req.method == "GET"
+        if req.resource_type == "document":
+            return route.fulfill(content_type="text/html; charset=utf-8", body=html)
+        observed.append("ab_assignment=wp" in (req.header_value("cookie") or ""))
+        if len(observed) <= failures:
+            return route.fulfill(status=404, content_type="text/html", headers={"x-powered-by": "Next.js"})
+        route.fulfill(json={"data": []})
+
+    page.context.route("**/*", route_request)
+    page.goto(CASE.url)
+    page.context.add_cookies([dict(name="ab_assignment", value="wp", url=CASE.url)])
+    form = AddressSearchForm(page, CASE, load_form_config("checkaddress"), recover_wp=recover_wp)
+    page.context.clear_cookies(name="ab_assignment")
+    page.context.add_cookies([dict(name="unrelated", value="current", url=CASE.url)])
+    monkeypatch.setattr(page, "wait_for_timeout", lambda _: None)
+    control = form._input("street")
+    if failures == expected:
+        with pytest.raises(ConnectionError, match="HTTP 404"):
+            form._fill_query(control, "street", CASE.street_query)
+    else:
+        form._fill_query(control, "street", CASE.street_query)
+    assert observed == [False] + [recover_wp] * (expected - 1)
+    assert any(c["name"] == "unrelated" and c["value"] == "current" for c in page.context.cookies())

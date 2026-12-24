@@ -50,7 +50,7 @@ def test_addresska2_search(address_case, page, new_context, tmp_path):
             )
 
         form_config = load_form_config(str(version["locator_mode"]))
-        address_form = AddressSearchForm(page, address_case, form_config)
+        address_form = AddressSearchForm(page, address_case, form_config, recover_wp=True)
         try:
             selected_street_label, selected_house_label = address_form.search()
         except AssertionError as exc:

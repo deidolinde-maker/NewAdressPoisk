@@ -291,7 +291,7 @@ def check_geography(page, case, *, forbidden, new_context=None):
         evidence["stage"] = "source"
         network = GeographyNetwork(page, case, evidence)
         network.start()
-        form = GeographyForm(page, addr, load_form_config(mode))
+        form = GeographyForm(page, addr, load_form_config(mode), recover_wp=True)
         form.bind()
         evidence["observed_source"] = form.check_source(case.source_region)
         evidence["actual"] = _search(form, case, network, forbidden, evidence)

@@ -4,9 +4,11 @@ import time
 from urllib.parse import parse_qs, urlsplit
 
 if __package__:
+    from . import wp_routing
     from .versioning import ONLINE_BEELINE_HOST
     from .models import AddressSearchCase, normalize_house, normalize_text, street_matches
 else:
+    import wp_routing
     from versioning import ONLINE_BEELINE_HOST
     from models import AddressSearchCase, normalize_house, normalize_text, street_matches
 
@@ -20,10 +22,13 @@ SLOW_STREET_SUGGESTION_SITES = {"beeline-internet.online", "mts-home-gpon.ru"}
 class AddressSearchForm:
     """Independent UI flow using only standalone form-selector configuration."""
 
-    def __init__(self, page, case: AddressSearchCase, form_config: dict) -> None:
+    def __init__(self, page, case: AddressSearchCase, form_config: dict, *, recover_wp=False) -> None:
         self.page = page
         self.case = case
         self.form_config = form_config
+        # Opt in after the version gate in search and geography only.
+        self._wp_routing = (wp_routing.snapshot(page)
+                            if recover_wp and case.site == ONLINE_BEELINE_HOST else None)
         self.active_form = None
         self.active_input = None
 
@@ -301,23 +306,28 @@ class AddressSearchForm:
         # Only the WordPress lookup may be retried, never a lead or a bad V2 payload.
         def matches(response):
             url = urlsplit(response.url)
-            if (response.request.method != "GET" or url.hostname != ONLINE_BEELINE_HOST
+            if (response.request.method != "GET" or url.scheme != "https" or url.netloc != ONLINE_BEELINE_HOST
                     or url.path != "/wp-admin/admin-ajax.php"):
                 return False
             params = parse_qs(url.query)
             return params.get("action") == [f"cf7_proxy_{field}s"] and params.get("query") == [query]
 
-        for attempt in range(1, 4):
+        limit = 3
+        for attempt in range(1, 6):
             if attempt > 1:
-                self.page.wait_for_timeout(500 * (attempt - 1))
+                self.page.wait_for_timeout(min(500 * (attempt - 1), 1500))
                 control.fill("")
             with self.page.expect_response(matches, timeout=15000) as event:
                 control.fill(query)
-            status = event.value.status
-            print(f"[online-beeline.ru] {field} lookup {attempt}/3 HTTP {status}")
+            response = event.value
+            status = response.status
+            if (status == 404 and self._wp_routing is not None
+                    and wp_routing.recover(self.page, self._wp_routing, response)):
+                limit = 5
+            print(f"[online-beeline.ru] {field} lookup {attempt}/{limit} HTTP {status}")
             if status == 200:
                 return
-            if status != 404 or attempt == 3:
+            if status != 404 or attempt >= limit:
                 raise ConnectionError(f"online-beeline.ru {field} lookup HTTP {status} after {attempt} attempt(s)")
 
     def search(self) -> tuple[str, str]:
