@@ -1,10 +1,10 @@
 from __future__ import annotations
 
 import os
-import re
-from uuid import uuid4
 
 import pytest
+
+from sender.handoff import SenderRun
 
 try:
     from addresska2_search.configuration import load_cases
@@ -20,15 +20,47 @@ def pytest_generate_tests(metafunc):
         metafunc.parametrize("address_case", cases, ids=[case.case_id for case in cases])
 
 
+_run = pytest.StashKey[SenderRun]()
+
+
+def pytest_collection_finish(session):
+    if session.config.option.collectonly:
+        return
+    cases = [item.callspec.params["address_case"] for item in session.items
+             if item.get_closest_marker("e2e") and "address_case" in getattr(item, "fixturenames", ())]
+    if cases:
+        session.config.stash[_run] = SenderRun(cases)
+
+
 @pytest.fixture(scope="session")
-def addresska2_run_meta():
-    """Stable run/build identity shared by sender cases for verifier handoff."""
-    raw_run_id = os.getenv("BUILD_TAG", "").strip() or f"local-{uuid4()}"
-    run_id = re.sub(r"[^A-Za-z0-9_.-]+", "_", raw_run_id).strip("._-")
-    return {
-        "run_id": run_id or f"local-{uuid4()}",
-        "build_number": os.getenv("BUILD_NUMBER", "").strip() or None,
-    }
+def addresska2_run_meta(pytestconfig):
+    return pytestconfig.stash[_run]
+
+
+@pytest.hookimpl(hookwrapper=True)
+def pytest_runtest_makereport(item, call):
+    result = yield
+    report = result.get_result()
+    run = item.config.stash.get(_run, None)
+    case = getattr(item, "callspec", None)
+    address = case.params.get("address_case") if case else None
+    if not run or not address or address.case_id not in run.cases:
+        return
+    entry = run.cases[address.case_id]
+    if report.failed:
+        # A teardown/report error must never erase a confirmed POST.
+        if entry["status"] == "confirmed":
+            entry["sender_error"] = report.when
+        else:
+            entry.update(status="failed", reason="SENDER_" + report.when.upper())
+    elif report.skipped and entry["status"] == "missing":
+        entry.update(status="skipped", reason=entry.get("skip_code", "PYTEST_SKIP"))
+
+
+def pytest_sessionfinish(session, exitstatus):
+    run = session.config.stash.get(_run, None)
+    if run:
+        run.manifest("finished" if exitstatus in (0, 1) else "interrupted")
 
 
 @pytest.fixture(scope="session")

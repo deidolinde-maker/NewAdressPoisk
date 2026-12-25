@@ -34,8 +34,13 @@ pipeline {
 
         stage('Run sender cases') {
             steps {
+                script {
+                    def scheduled = currentBuild.getBuildCauses('hudson.triggers.TimerTrigger$TimerTriggerCause')
+                    env.ADDRESSKA2_DAILY = scheduled ? '1' : '0'
+                }
                 withCredentials([string(credentialsId: 'browser_proxy_creds', variable: 'BROWSER_PROXY_CREDS')]) {
                     sh '''
+                        umask 077
                         PYTHONPATH="$WORKSPACE" .venv-sender/bin/python -m pytest \
                             -c sender/pytest.ini --confcutdir=sender sender/tests -vv --clean-alluredir \
                             --junitxml=sender/reports/junit.xml --alluredir=sender/allure-results
@@ -48,7 +53,7 @@ pipeline {
     post {
         always {
             junit testResults: 'sender/reports/junit.xml', allowEmptyResults: true
-            archiveArtifacts artifacts: 'sender/reports/**,sender/allure-results/**,sender/artifacts/verifier-handoff/**', allowEmptyArchive: true
+            archiveArtifacts artifacts: 'sender/reports/**,sender/allure-results/**', allowEmptyArchive: true
             script {
                 try {
                     allure includeProperties: false, jdk: '', results: [[path: 'sender/allure-results']]

@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import json
-import os
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -19,6 +18,7 @@ except ModuleNotFoundError as exc:
     from network import AddressSearchNetwork
     from page import AddressSearchForm
     from versioning import select_search_landing
+from sender.handoff import make_record
 from sender.flow import Addresska2Sender, load_sender_config
 
 
@@ -26,7 +26,7 @@ SENDER_CONFIG_PATH = Path(__file__).resolve().parents[1] / "config" / "sender.js
 
 
 @pytest.mark.e2e
-def test_addresska2_sender(address_case, page, new_context, tmp_path, addresska2_run_meta):
+def test_addresska2_sender(address_case, page, new_context, addresska2_run_meta):
     sender = None
     try:
         import allure
@@ -49,6 +49,8 @@ def test_addresska2_sender(address_case, page, new_context, tmp_path, addresska2
     search_network.start()
     try:
         if version["decision"] == "skip":
+            entry = addresska2_run_meta.cases[address_case.case_id]
+            entry["skip_code"] = "NEXT" if version["detected_version"] == "Next" else "WORDPRESS_NEW"
             pytest.skip(
                 f"[{address_case.site}] {version['skip_reason']}; "
                 "version evidence is attached"
@@ -67,104 +69,28 @@ def test_addresska2_sender(address_case, page, new_context, tmp_path, addresska2
         selected_street, selected_house = address_form.search()
         selected_street_id = address_form.get_frontend_street_id()
         selected_house_id = address_form.get_frontend_house_id()
-        if not selected_house_id:
-            raise AssertionError("Selected house has no frontend IHouse ID; verifier handoff cannot be created")
+        if not selected_street_id or not selected_house_id:
+            raise AssertionError("Selected address lacks street or house ID; verifier handoff cannot be created")
         print(f"[sender] Address selected: {address_case.expected_street}, {address_case.expected_house}")
+        if (urlsplit(page.url).hostname or "").removeprefix("www.") != address_case.site:
+            raise AssertionError("Unexpected page domain before submission")
         sender = Addresska2Sender(page, address_form, sender_config)
         sender.start_recording()
         submission = sender.submit()
 
-        evidence = {
-            "case_id": address_case.case_id,
-            "site": address_case.site,
-            "site_version": version["detected_version"],
-            "locator_mode": locator_mode,
-            "url": address_case.url,
-            "selected_street": selected_street,
-            "selected_house": selected_house,
-            "frontend_street_id_for_verifier": selected_street_id,
-            "frontend_house_id_for_verifier": selected_house_id,
-            "run_id": addresska2_run_meta["run_id"],
-            "build_number": addresska2_run_meta["build_number"],
-            "address_search_requests": [request.to_dict() for request in search_network.requests],
-            "submission": submission,
-        }
-        output = tmp_path / f"{address_case.case_id}-sender.json"
-        output.write_text(json.dumps(evidence, ensure_ascii=False, indent=2), encoding="utf-8")
-
-        # Keep the configured test phone for DB correlation; omit raw request bodies.
-        handoff = {
-            "schema_version": 1,
-            "run_id": addresska2_run_meta["run_id"],
-            "build_number": addresska2_run_meta["build_number"],
-            "case_id": address_case.case_id,
-            "site": address_case.site,
-            "site_version": version["detected_version"],
-            "locator_mode": locator_mode,
-            "start_url": address_case.url,
-            # Flat fields follow the shape consumed by the existing Orders verifier.
-            "domain": (urlsplit(address_case.url).hostname or "").lower(),
-            "base_url": address_case.url,
-            "form_type": locator_mode,
-            "submit_success": True,
-            "submit_time": submission["submit_started_at"],
-            "phone": submission["phone"],
-            "street_id": selected_street_id,
-            "house": selected_house,
-            "frontend_house_id": selected_house_id,
-            "address_model": "addresska2_v2",
-            "address": {
-                "selected_street": selected_street,
-                "frontend_street_id": selected_street_id,
-                "selected_house": selected_house,
-                "frontend_house_id": selected_house_id,
-            },
-            "submission": {
-                "confirmed": True,
-                "phone": submission["phone"],
-                "submit_started_at": submission["submit_started_at"],
-                "confirmed_at": submission["confirmed_at"],
-                "success_reason": submission["success_reason"],
-                "final_url": submission["final_url"],
-            },
-        }
-        handoff_relative_path = Path(addresska2_run_meta["run_id"]) / f"{address_case.case_id}.json"
-        workspace_handoff_root = Path(__file__).resolve().parents[1] / "artifacts" / "verifier-handoff"
-        handoff_path = workspace_handoff_root / handoff_relative_path
-        handoff_targets = [handoff_path]
-
-        # AI Admin's TypeScript verifier reads cases from Jenkins' shared directory.
-        shared_handoff_root = os.getenv("ADDRESSKA2_VERIFIER_HANDOFF_DIR", "").strip()
-        if shared_handoff_root:
-            shared_handoff_path = Path(shared_handoff_root) / handoff_relative_path
-            if shared_handoff_path != handoff_path:
-                handoff_targets.append(shared_handoff_path)
-
-        serialized_handoff = json.dumps(handoff, ensure_ascii=False, indent=2)
-        for target in handoff_targets:
-            target.parent.mkdir(parents=True, exist_ok=True)
-            temporary_path = target.with_name(f".{target.name}.{os.getpid()}.tmp")
-            temporary_path.write_text(serialized_handoff, encoding="utf-8")
-            temporary_path.replace(target)
-
+        record = make_record(addresska2_run_meta, address_case, version, selected_street,
+                             selected_house, selected_street_id, selected_house_id, submission)
+        addresska2_run_meta.save(record)
         try:
             import allure
 
-            allure.attach.file(str(output), name="sender-evidence.json", attachment_type=allure.attachment_type.JSON)
-            allure.attach.file(str(handoff_path), name="verifier-handoff.json", attachment_type=allure.attachment_type.JSON)
-            allure.attach(
-                json.dumps(submission, ensure_ascii=False, indent=2),
-                name="sender-payload-copy.json",
-                attachment_type=allure.attachment_type.JSON,
-            )
+            public = {k: record[k] for k in ("run_id", "build_number", "case_id", "environment",
+                      "domain", "logical_form", "site_version", "locator_mode", "submit_time", "submit_success")}
+            public["transport"] = record["post"]["transport"]
+            allure.attach(json.dumps(public, ensure_ascii=False, indent=2),
+                          name="sender-summary.json", attachment_type=allure.attachment_type.JSON)
         except ImportError:
             pass
-    except Exception:
-        try:
-            page.screenshot(path=str(tmp_path / f"{address_case.case_id}-sender-failure.png"), full_page=True, timeout=5000)
-        except Exception:
-            pass
-        raise
     finally:
         if sender is not None:
             sender.stop_recording()

@@ -8,6 +8,8 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
 
+from sender.handoff import order_id_from_response
+
 
 class Addresska2Sender:
     """Fill the active checkaddress form and confirm that its lead was accepted."""
@@ -17,6 +19,7 @@ class Addresska2Sender:
         self.address_form = address_form
         self.config = config
         self.requests: list[dict[str, Any]] = []
+        self._by_request: dict[Any, dict[str, Any]] = {}
         self.feedback: list[dict[str, Any]] = []
         self._feedback_responses: list[tuple[dict[str, Any], Any]] = []
 
@@ -45,6 +48,7 @@ class Addresska2Sender:
             "body": body,
         }
         self.requests.append(parsed)
+        self._by_request[request] = parsed
 
     def _is_current_site_request(self, request_url: str) -> bool:
         current_host = (urlsplit(self.page.url or "").hostname or "").lower().removeprefix("www.")
@@ -55,28 +59,15 @@ class Addresska2Sender:
         request = response.request
         url = response.url.lower()
         if request.method == "POST" and self._is_current_site_request(response.url):
-            matching_request = None
-            for recorded_request in reversed(self.requests):
-                if recorded_request["url"] == response.url and "response_status" not in recorded_request:
-                    matching_request = recorded_request
-                    recorded_request["response_status"] = response.status
-                    recorded_request["response_content_type"] = response.headers.get("content-type", "")
-                    break
-
+            matching_request = self._by_request.pop(request, None)
+            if matching_request is None:
+                return
+            matching_request["response_status"] = response.status
+            matching_request["response_content_type"] = response.headers.get("content-type", "")
             try:
                 raw_response_body = response.body()
             except Exception:
                 raw_response_body = b""
-            if matching_request is not None:
-                matching_request["response_body_length"] = len(raw_response_body)
-                if raw_response_body and len(raw_response_body) <= 1_000:
-                    preview = raw_response_body.decode("utf-8", errors="replace")
-                    preview = re.sub(r"\d{7,}", "[number]", preview)
-                    preview = re.sub(r"[\w.+-]+@[\w.-]+\.[A-Za-z]{2,}", "[email]", preview)
-                    preview = re.sub(r"<[^>]+>", " ", preview)
-                    preview = " ".join(preview.split())
-                    matching_request["response_body_preview"] = preview[:200]
-
             is_cf7_feedback = "/wp-json/contact-form-7/" in url and "/feedback" in url
             record: dict[str, Any] = {"url": response.url, "status_code": response.status}
             try:
@@ -92,17 +83,15 @@ class Addresska2Sender:
                 except (UnicodeDecodeError, json.JSONDecodeError, TypeError):
                     body = None
             if isinstance(body, dict):
-                if matching_request is not None:
-                    matching_request["response_json_keys"] = sorted(str(key) for key in body.keys())[:20]
-                    if isinstance(body.get("success"), bool):
-                        matching_request["response_json_success"] = body["success"]
+                matching_request["order_id"] = order_id_from_response(body)
+                if isinstance(body.get("success"), bool):
+                    matching_request["response_json_success"] = body["success"]
                 status = body.get("status")
                 if not status and isinstance(body.get("data"), dict):
                     status = body["data"].get("status")
                 if isinstance(status, str):
                     record["body"] = {"status": status}
-                    if matching_request is not None:
-                        matching_request["response_json_status"] = status
+                    matching_request["response_json_status"] = status
 
             if is_cf7_feedback or record.get("body", {}).get("status") == self.config["success_cf7_status"]:
                 self.feedback.append(record)
@@ -229,7 +218,7 @@ class Addresska2Sender:
         if not accepted_number:
             raise AssertionError(
                 "Phone input mismatch: expected 10 subscriber digits, optionally preceded by country code 7; "
-                f"actual length {len(actual_digits)}, prefix {actual_digits[:3]}, last 10 {actual_digits[-10:]}"
+                f"actual length {len(actual_digits)}"
             )
         print(f"[sender] Test phone entered ({len(actual_digits)} digits)")
 
@@ -286,45 +275,7 @@ class Addresska2Sender:
         return None
 
     def _submission_diagnostics(self) -> str:
-        requests = []
-        for request in self.requests:
-            path = urlsplit(request["url"]).path or "/"
-            status = request.get("response_status", "no response")
-            body_summary = ""
-            if "response_json_status" in request:
-                body_summary += f", json_status={request['response_json_status']}"
-            if "response_json_success" in request:
-                body_summary += f", json_success={request['response_json_success']}"
-            if "response_json_keys" in request:
-                body_summary += f", json_keys={request['response_json_keys']}"
-            if "response_body_preview" in request:
-                body_summary += f", body={request['response_body_preview']!r}"
-            elif "response_body_length" in request:
-                body_summary += f", body_length={request['response_body_length']}"
-            requests.append(f"{path} [{status}{body_summary}]")
-
-        messages = []
-        form = self._active_form()
-        for selector in (
-            ".wpcf7-response-output",
-            ".wpcf7-not-valid-tip",
-            "[role='alert']",
-            ".error-message",
-            ".form-error",
-            ".form-success",
-        ):
-            locator = form.locator(selector)
-            for index in range(locator.count()):
-                item = locator.nth(index)
-                try:
-                    if not item.is_visible():
-                        continue
-                    text = " ".join((item.inner_text() or "").split())
-                    if text and text not in messages:
-                        messages.append(text[:180])
-                except Exception:
-                    continue
-        return f"first_party_posts={requests or 'none'}, visible_feedback={messages or 'none'}"
+        return "POST statuses: " + str([r.get("response_status") for r in self.requests])
 
     def submit(self) -> dict[str, Any]:
         self._fill_phone()
@@ -345,9 +296,23 @@ class Addresska2Sender:
                 "fallback=button[type='submit'], input[type='submit'], button:not([type])"
             )
 
-        before_requests = len(self.requests)
+        block = None
+        if hasattr(submit, "evaluate"):
+            block = submit.evaluate("""button => {
+                const f = button.closest('form');
+                if (!f) return null;
+                if (f.closest('dialog,[role=dialog],.Backdrop,.popup')) return 'modal';
+                if (f.matches('.connection-form--inline,.AdressForm,.AdressCheckForm')) return 'inline';
+                if (f.querySelector('.checkaddress_address_street')) return 'checkaddress';
+                if (f.querySelector('.connection_address_street')) return 'connection';
+                return null;
+            }""")
         submit.scroll_into_view_if_needed()
-        print(f"[sender] Clicking submit on {self.page.url}")
+        before_requests = len(self.requests)
+        self.feedback.clear()
+        self._feedback_responses.clear()
+        self._by_request.clear()
+        print("[sender] Clicking submit")
         submit_started_at = datetime.now(timezone.utc).isoformat()
         submit.click()
         deadline = time.monotonic() + self.config["submit_timeout_ms"] / 1000
@@ -358,14 +323,14 @@ class Addresska2Sender:
         if success_reason is None:
             raise AssertionError(
                 f"Submission was not confirmed within {self.config['submit_timeout_ms']} ms; "
-                f"current_url={self.page.url!r}, feedback={self.feedback!r}; "
                 f"{self._submission_diagnostics()}"
             )
-        print(f"[sender] Submission confirmed: {success_reason}")
+        print("[sender] Submission confirmed")
         if len(self.requests) == before_requests and not self.feedback:
             raise AssertionError("No POST request or Contact Form 7 feedback was observed after submit")
 
         return {
+            "block": block,
             "phone": self.config["phone"],
             "submit_started_at": submit_started_at,
             "confirmed_at": datetime.now(timezone.utc).isoformat(),
