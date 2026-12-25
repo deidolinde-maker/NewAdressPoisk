@@ -4,7 +4,7 @@ import os
 
 import pytest
 
-from sender.handoff import SenderRun
+from sender.handoff import SenderRun, environment
 
 try:
     from addresska2_search.configuration import load_cases
@@ -16,7 +16,8 @@ except ModuleNotFoundError as exc:
 
 def pytest_generate_tests(metafunc):
     if "address_case" in metafunc.fixturenames:
-        cases = load_cases()
+        # Search shares the full matrix. Only production cases may submit in this suite.
+        cases = [case for case in load_cases() if environment(case.site) == "PROD"]
         metafunc.parametrize("address_case", cases, ids=[case.case_id for case in cases])
 
 

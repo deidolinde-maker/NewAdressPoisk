@@ -114,7 +114,8 @@ import pytest
 @pytest.mark.e2e
 def test_manifest_probe(address_case, addresska2_run_meta):
     item = addresska2_run_meta.cases[address_case.case_id]
-    if address_case.site == "mts-internet.online":
+    assert address_case.site != "mts-internet.online"
+    if address_case.site == "beeline-internet.online":
         item["skip_code"] = "NEXT"
         pytest.skip("offline example")
     addresska2_run_meta.save({"case_id": address_case.case_id})
@@ -130,6 +131,8 @@ def test_manifest_probe(address_case, addresska2_run_meta):
     data = json.loads(manifest.read_text("utf8"))
     assert data["state"] == "finished"
     entries = list(data["cases"].values())
-    assert len(entries) == 50
-    assert sum(item["status"] == "confirmed" for item in entries) == 48
+    assert len(entries) == 48
+    assert len({item["site"] for item in entries}) == 24
+    assert all(item["environment"] == "PROD" for item in entries)
+    assert sum(item["status"] == "confirmed" for item in entries) == 46
     assert sum(item["reason"] == "NEXT" for item in entries) == 2

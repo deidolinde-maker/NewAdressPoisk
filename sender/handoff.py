@@ -16,7 +16,7 @@ LOCAL_ROOT = Path(__file__).resolve().parent / "artifacts" / "verifier-handoff"
 
 
 def environment(site):
-    return "STAGE" if site == "mts-internet.online" else "PROD"
+    return "STAGE" if site.strip().lower().rstrip(".").removeprefix("www.") == "mts-internet.online" else "PROD"
 
 
 def write_private(path, value):
