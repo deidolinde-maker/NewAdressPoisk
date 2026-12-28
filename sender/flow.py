@@ -194,7 +194,8 @@ class Addresska2Sender:
         # Clear a mask's initial caret/prefix state before typing. Some classic
         # WordPress masks otherwise turn the first subscriber digit into a
         # second country-code digit (for example, 77... instead of +7 9...).
-        phone.click(force=True)
+        # Let Playwright handle a late region overlay before focusing the phone.
+        phone.click(force=getattr(self.address_form, "manages_region_prompt", False) is not True)
         phone.fill("")
         phone.press_sequentially(self.config["phone"], delay=50)
         actual_digits = self._digits(phone.input_value())
@@ -223,6 +224,10 @@ class Addresska2Sender:
         print(f"[sender] Test phone entered ({len(actual_digits)} digits)")
 
     def _confirm_expected_region(self) -> None:
+        # The address form already guards these landings through submission.
+        # A second, unscoped #yesButton click could confirm a different city.
+        if getattr(self.address_form, "manages_region_prompt", False) is True:
+            return
         selectors = self.config.get("region_confirm_selectors", [])
         page_locator = getattr(self.page, "locator", None)
         if page_locator is None:

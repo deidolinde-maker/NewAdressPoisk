@@ -17,6 +17,12 @@ DEFAULT_SUGGESTION_TIMEOUT_MS = 15_000
 BEELINE_HOUSE_SUGGESTION_TIMEOUT_MS = 30_000
 SLOW_STREET_SUGGESTION_TIMEOUT_MS = 30_000
 SLOW_STREET_SUGGESTION_SITES = {"beeline-internet.online", "mts-home-gpon.ru"}
+REGION_PROMPT_SITES = {"beeline-ru.pro", "beelline-internet.ru"}
+REGION_PROMPTS = {
+    "": "вы находитесь в москве?",
+    "/moskva": "вы находитесь в москве?",
+    "/sankt-peterburg": "вы находитесь в санкт-петербурге?",
+}
 
 
 class AddressSearchForm:
@@ -31,6 +37,7 @@ class AddressSearchForm:
                             if recover_wp and case.site == ONLINE_BEELINE_HOST else None)
         self.active_form = None
         self.active_input = None
+        self.manages_region_prompt = False
 
     @staticmethod
     def _first_visible(locator):
@@ -70,6 +77,24 @@ class AddressSearchForm:
             self.page.wait_for_timeout(100)
         raise AssertionError("Address form opened, but no visible editable street input appeared")
 
+    def _dismiss_region_prompt(self, dialog) -> None:
+        # Use the source landing, not the locality of the adjacent address.
+        source = urlsplit(self.case.url)
+        current = urlsplit(self.page.url)
+        if (current.hostname or "").removeprefix("www.") != self.case.site:
+            raise AssertionError("Unexpected host for region confirmation")
+        button = dialog.locator("#yesButton:visible")
+        button.wait_for(state="visible", timeout=5000)
+        classes = (button.get_attribute("class") or "").split()
+        label = normalize_text(button.inner_text())
+        if "popup__close" not in classes or label == "да":
+            question = REGION_PROMPTS.get(source.path.rstrip("/"))
+            if (not question or question not in normalize_text(dialog.inner_text())
+                    or label != "да"):
+                raise AssertionError(f"Unexpected region prompt for {self.case.url}")
+        button.click(timeout=5000)
+        dialog.wait_for(state="hidden", timeout=5000)
+
     def open(self) -> None:
         current = urlsplit(self.page.url)
         target = urlsplit(self.case.url)
@@ -81,6 +106,13 @@ class AddressSearchForm:
         )
         if not same_landing:
             self.page.goto(self.case.url, wait_until="domcontentloaded")
+        if self.case.site in REGION_PROMPT_SITES and not self.manages_region_prompt:
+            dialog = self.page.locator("#popup-select-region:visible")
+            if dialog.is_visible():
+                self._dismiss_region_prompt(dialog)
+            # The overlay may also arrive after the street suggestions render.
+            self.page.add_locator_handler(dialog, self._dismiss_region_prompt)
+            self.manages_region_prompt = True
         region_accept_selector = self.form_config.get("region_accept")
         if region_accept_selector:
             region_accept = self._first_visible(self.page.locator(region_accept_selector))
