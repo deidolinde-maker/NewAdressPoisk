@@ -7,7 +7,7 @@ import pytest
 try:
     from addresska2_search.configuration import load_form_config
     from addresska2_search.models import normalize_text, street_matches
-    from addresska2_search.network import AddressSearchNetwork
+    from addresska2_search.search_diagnostics import SearchDiagnostics
     from addresska2_search.page import AddressSearchForm
     from addresska2_search.versioning import select_search_landing
 except ModuleNotFoundError as exc:
@@ -15,7 +15,7 @@ except ModuleNotFoundError as exc:
         raise
     from configuration import load_form_config
     from models import normalize_text, street_matches
-    from network import AddressSearchNetwork
+    from search_diagnostics import SearchDiagnostics
     from page import AddressSearchForm
     from versioning import select_search_landing
 
@@ -40,7 +40,7 @@ def test_addresska2_search(address_case, page, new_context, tmp_path):
     except ImportError:
         pass
     page, version = select_search_landing(page, address_case, new_context)
-    network = AddressSearchNetwork(page)
+    network = SearchDiagnostics(page)
     network.start()
     try:
         if version["decision"] == "skip":
@@ -51,23 +51,7 @@ def test_addresska2_search(address_case, page, new_context, tmp_path):
 
         form_config = load_form_config(str(version["locator_mode"]))
         address_form = AddressSearchForm(page, address_case, form_config, recover_wp=True)
-        try:
-            selected_street_label, selected_house_label = address_form.search()
-        except AssertionError as exc:
-            failed_request = next(
-                (
-                    request
-                    for request in reversed(network.requests)
-                    if request.status is not None and request.status >= 400
-                ),
-                None,
-            )
-            if failed_request is not None:
-                raise AssertionError(
-                    f"{exc}; {failed_request.kind} endpoint returned HTTP "
-                    f"{failed_request.status} ({failed_request.endpoint_variant}): {failed_request.url}"
-                ) from exc
-            raise
+        selected_street_label, selected_house_label = address_form.search()
         frontend_house_id = address_form.get_frontend_house_id()
 
         street_request, street_record = network.validate_street(address_case)
@@ -116,7 +100,9 @@ def test_addresska2_search(address_case, page, new_context, tmp_path):
             allure.attach(page.screenshot(full_page=True), name="addresska2-search-page", attachment_type=allure.attachment_type.PNG)
         except ImportError:
             pass
-    except Exception:
+    except Exception as exc:
+        summary = network.summary()
+        print(f"[addresska2] {summary}")
         failure_screenshot = tmp_path / f"{address_case.case_id}-failure.png"
         try:
             page.screenshot(path=str(failure_screenshot), full_page=True, timeout=5000)
@@ -129,6 +115,8 @@ def test_addresska2_search(address_case, page, new_context, tmp_path):
             )
         except Exception:
             pass
+        if isinstance(exc, AssertionError):
+            raise AssertionError(f"{exc} | {summary}") from exc
         raise
     finally:
         network.stop()
@@ -141,7 +129,7 @@ def test_addresska2_search(address_case, page, new_context, tmp_path):
                 attachment_type=allure.attachment_type.JSON,
             )
             allure.attach(
-                json.dumps([request.to_dict() for request in network.requests], ensure_ascii=False, indent=2),
+                json.dumps(network.events(), ensure_ascii=False, indent=2),
                 name="addresska2-network-events",
                 attachment_type=allure.attachment_type.JSON,
             )

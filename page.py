@@ -16,7 +16,7 @@ else:
 DEFAULT_SUGGESTION_TIMEOUT_MS = 15_000
 BEELINE_HOUSE_SUGGESTION_TIMEOUT_MS = 30_000
 SLOW_STREET_SUGGESTION_TIMEOUT_MS = 30_000
-SLOW_STREET_SUGGESTION_SITES = {"beeline-internet.online", "mts-home-gpon.ru"}
+SLOW_STREET_SUGGESTION_SITES = {"beeline-internet.online", "mts-home-gpon.ru", "internet-mts-home.online"}
 REGION_PROMPT_SITES = {"beeline-ru.pro", "beelline-internet.ru"}
 REGION_PROMPTS = {
     "": "вы находитесь в москве?",
