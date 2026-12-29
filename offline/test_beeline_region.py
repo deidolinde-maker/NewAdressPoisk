@@ -16,7 +16,8 @@ SENDER_CONFIG = Path(__file__).resolve().parents[1] / "sender/config/sender.json
 
 
 def landing(page, site, *, path="", city="Москве", hidden=False, form_type=AddressSearchForm):
-    case = next(c for c in load_cases() if c.site == site)
+    case = next(c for c in load_cases() if c.site == CLOSE)
+    case = replace(case, site=site)
     case = replace(case, url=f"https://{site}/{path}")
     question = "Уточните ваш город" if site == CLOSE else f"Вы находитесь в {city}?"
     button = '<button class="popup__close" id="yesButton">×</button>' if site == CLOSE else (

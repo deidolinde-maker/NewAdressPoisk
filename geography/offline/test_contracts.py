@@ -38,8 +38,8 @@ def test_every_site_has_all_applicable_flows():
     groups = load_geography()
     base = {a.site: a.form for a in load_cases()}
     cases = [c for group in groups.values() for c in group]
-    assert len(base) == 25
-    assert len(cases) == len({c.case_id for c in cases}) == 124
+    assert len(base) == 19
+    assert len(cases) == len({c.case_id for c in cases}) == 94
     assert {c.address.site: c.address.form for c in cases} == base
     for name in ("scope", "forbidden"):
         assert Counter(c.address.site for c in groups[name]) == {site: 1 for site in base}

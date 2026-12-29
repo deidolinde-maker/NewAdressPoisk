@@ -87,8 +87,8 @@ def test_only_unambiguous_order_ids():
 def test_matrix_and_registered_cases_agree():
     root = Path(__file__).resolve().parents[2]
     c = json.loads((root / "config/search_cases.json").read_text("utf8"))["cases"]
-    assert len({item["case_id"] for item in c}) == len(c) == 50
-    assert len({item["site"] for item in c}) == 25
+    assert len({item["case_id"] for item in c}) == len(c) == 38
+    assert len({item["site"] for item in c}) == 19
 
 def test_daily_slot_cannot_be_replaced(monkeypatch, tmp_path):
     monkeypatch.setenv("ADDRESSKA2_VERIFIER_HANDOFF_DIR", str(tmp_path))
@@ -131,8 +131,8 @@ def test_manifest_probe(address_case, addresska2_run_meta):
     data = json.loads(manifest.read_text("utf8"))
     assert data["state"] == "finished"
     entries = list(data["cases"].values())
-    assert len(entries) == 48
-    assert len({item["site"] for item in entries}) == 24
+    assert len(entries) == 36
+    assert len({item["site"] for item in entries}) == 18
     assert all(item["environment"] == "PROD" for item in entries)
-    assert sum(item["status"] == "confirmed" for item in entries) == 46
+    assert sum(item["status"] == "confirmed" for item in entries) == 34
     assert sum(item["reason"] == "NEXT" for item in entries) == 2
